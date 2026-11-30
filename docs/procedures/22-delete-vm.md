@@ -1,14 +1,14 @@
 # 22 :: Delete VM
 
 **Animation:** [`../animations/22-delete-vm.html`](../animations/22-delete-vm.html)
-**Implementation:** [`delete_stray_vm.py`](https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_stray_vm.py) and the worker's `delete_vm_on_cluster` activity in `team-redbull/workflows`
+**Implementation:** [`delete_vm.py`](https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_vm.py) (a server's VM), [`delete_stray_vm.py`](https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_stray_vm.py) and the worker's `delete_vm_on_cluster` activity (`create-vm`'s own) in `team-redbull/workflows`
 
 | | |
 |---|---|
 | **Trigger** | `remove-server-from-mce`, right after metal3 releases the VM's BareMetalHost, for a VM server (AD36); `create-vm`, for a VM left on a cluster it moved on from (`delete-stray-vm`) or for its own VM when it ends without it |
 | **Runs on** | The worker inside the VM's KV cluster, on that cluster's own queue |
 | **Finds the VM by** | Its `redbull.io/created-by` label: the id of the `create-vm` run that built it |
-| **Deletes** | That VM and its root disk |
+| **Deletes** | That VM and its disks: after a removal, its DataVolumes and claims, waiting until their PersistentVolumes are gone; for `create-vm`, the VM and its root disk |
 
 ---
 
@@ -41,9 +41,10 @@ same name, stays.
 | # | Step | Runs on | Action |
 |---|---|---|---|
 | 1 | Read the labels | MCE queue | `remove-server-from-mce` reads the BareMetalHost's `redbull.io/kv-cluster` and `redbull.io/created-by` in its first step, before it deletes the host |
-| 2 | Host gone | MCE queue | metal3 has powered the VM off through kubevirt-redfish and released the BareMetalHost; the NMStateConfig and BMC Secret are deleted ([02](02-remove-server-from-mce.md)). The Agent and the PXE entries are cleared only after the VM's delete |
-| 3 | `deleting-vm` | KV cluster's worker | `delete_vm_on_cluster` deletes every VM labelled with that run id, in every namespace, retried until the cluster answers |
-| 4 | Room given back | KV cluster | The VM and its root disk are gone: kubevirt-redfish drops the system, server-scan drops the server at its next collection, and the cluster's figures show the room |
+| 2 | Check the VM | KV cluster's worker | Before the host is touched, `delete-vm`'s own read-only inspection: the VM of the server's name must carry that run id and this MCE's `redbull.io/mce`, or the removal ends with nothing changed |
+| 3 | Host gone | MCE queue | metal3 has powered the VM off through kubevirt-redfish and released the BareMetalHost; the NMStateConfig and BMC Secret are deleted ([02](02-remove-server-from-mce.md)). The Agent and the PXE entries are cleared only after the VM's delete |
+| 4 | `deleting-vm` | KV cluster's worker | The `delete-vm` workflow, as the removal's child, on `delete-vm-<kv cluster>_<vm>`: the VM (checked again), its DataVolumes and its claims are deleted, then it waits until their PersistentVolumes are gone — "the PersistentVolume is gone" standing for "the volume left the array". It never gives up on the cluster: an outage, a 403 and a disk held by a pod are waited out. A `Retain` volume or a snapshot left in the array is reported, and the removal completes listing it |
+| 5 | Room given back | KV cluster | The VM and its disks are gone: kubevirt-redfish drops the system, server-scan drops the server at its next collection, and the cluster's figures show the room |
 
 ### After a create that moved on (`delete-stray-vm`)
 
@@ -60,11 +61,11 @@ same name, stays.
 
 ## 4 :: Built today vs. the architecture
 
-`team-redbull/workflows`, `main`, as of 2026-11-26:
+`team-redbull/workflows`, as of 2026-11-30:
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | `remove-server-from-mce` deletes a VM server's VM right after metal3 releases its BareMetalHost | Still to be built: the `deleting-vm` step, and the two labels on the BareMetalHost |
+| 1 | `remove-server-from-mce` deletes a VM server's VM right after metal3 releases its BareMetalHost | Built: the labels (merged 2026-11-30), `delete-vm` and the `deleting-vm` step ([team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open) |
 | 2 | `delete-stray-vm` removes a VM left on a cluster `create-vm` moved on from | Built |
 | 3 | `create-vm` deletes its own VM when it ends without it | Built |
 | 4 | `delete_vm_on_cluster`, on each KV cluster's worker, deletes by the run-id label | Built |

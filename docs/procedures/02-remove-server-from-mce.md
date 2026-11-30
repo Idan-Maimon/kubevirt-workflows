@@ -32,7 +32,7 @@ before anything changes.
 
 | Field | Required | Notes |
 |---|---|---|
-| `server_name` | ✅ | The server, as server-scan and the BareMetalHost name it |
+| `server_names` | ✅ | The server, as server-scan and the BareMetalHost name it: one name, or a list of 1–20, each its own run |
 | `mce_cluster` | ✅ | The MCE, by cluster name. It selects the worker queue and the PXE VM of the MCE's site |
 
 | Caller | When |
@@ -50,9 +50,10 @@ before anything changes.
 |---|---|---|---|---|
 | 1 | `inspecting` | MCE queue | Read the BareMetalHost, the NMStateConfig and the Agents matched to the host, by BMAC's `bmh` label or by any MAC of the machine, from either resource or from server-scan. For a VM, read the BareMetalHost's `redbull.io/kv-cluster` and `redbull.io/created-by` now, before the host is deleted | Nothing found at all: success, nothing to do |
 | 2 | Refusal | MCE queue | An Agent bound to a cluster (`spec.clusterDeploymentName`) ends the run with `AgentBoundToClusterError` | Nothing has changed |
+| 2b | `checking-vm` | KV cluster's worker | **VMs only.** Check the VM the labels name, read-only, BEFORE anything is written: it must be the one `create-vm` made for this MCE (`redbull.io/mce`) with that run id (`redbull.io/created-by`) ([22](22-delete-vm.md)) | A VM that is not the host's, or a worker of another cluster, ends the run with nothing changed, so a re-run works once the cause is fixed. A host with only one of the two labels is refused the same way. A worker that is away is waited for |
 | 3 | `removing-host` | MCE queue | Delete the NMStateConfig and the BareMetalHost, re-checking first that no Agent is bound. metal3 deprovisions the deleted host: it powers the host off through its BMC (a VM through kubevirt-redfish), deletes its Ironic node, and only then releases its finalizer | |
-| 4 | `awaiting-bmh-deletion` | MCE queue | Read the BareMetalHost every 15 seconds until metal3 releases it, then delete its BMC Secret | After 15 minutes, `BmhDeletionTimeoutError` with the Agent untouched; usually a BMC that is not answering |
-| 5 | `deleting-vm` | KV cluster's worker | **VMs only.** Delete the VM on the KV cluster named by `redbull.io/kv-cluster`, found by its `redbull.io/created-by` label ([22](22-delete-vm.md)) | Retried until the cluster answers. A failure no retry can fix does not stop the removal: steps 6 and 7 still run, and the run then fails naming the VM's KV cluster and run id |
+| 4 | `awaiting-bmh-deletion` | MCE queue | Read the BareMetalHost every 15 seconds until metal3 releases it, then delete its BMC Secret | After 15 minutes, `BmhDeletionTimeoutError` with the Agent untouched; usually a BMC that is not answering. A VM's host is never given up on: past 15 minutes it is read every 5 minutes, for as long as it takes |
+| 5 | `deleting-vm` | KV cluster's worker | **VMs only.** Delete the VM on the KV cluster named by `redbull.io/kv-cluster`, found by its `redbull.io/created-by` label, with its DataVolumes and claims, and wait until their PersistentVolumes are gone ([22](22-delete-vm.md)). Started the moment metal3 released the host | Never gives up on the cluster: an outage, a missing permission (403) and a disk that does not go are all waited out. Storage the array keeps (a `Retain` volume, a snapshot) does not fail the removal: it completes and lists it. Any other failure does not stop the removal either: steps 6 and 7 still run, and the run then fails naming the VM's KV cluster and run id |
 | 6 | `removing-agent`, `removing-pxe-boot` | MCE queue | Delete the Agent, re-checked as unbound right before. Clear every MAC of the host from the PXE VM of the MCE's site, keeping any MAC that points at another MCE's boot entry | The PXE cleanup is best effort: a failure is reported in `pxe_failed`, and the removal completes |
 | 7 | `verifying` | MCE queue | Inspect again until no Agent, BareMetalHost or NMStateConfig is left | `ServerStillPresentError`, naming what is left |
 
@@ -83,6 +84,23 @@ For the same reason a failure to delete the VM does not stop the removal: the Ag
 entries are cleared and checked as for any server, and the run fails at the end, naming the KV
 cluster and the run id, so a person can finish the VM's delete.
 
+### Nothing after the host's delete may need its labels again
+
+Once the BareMetalHost is deleted, a re-run of the removal finds no labels and so cannot know a VM
+exists. So the removal is built to never end in a way that would need one:
+
+- **Everything that can refuse, refuses first.** The VM's identity is checked (step 2b) while the
+  host and its labels still exist.
+- **After that, nothing gives up.** No call has a limit on how long a worker may take to pick it
+  up, metal3 is waited on for as long as it takes, and the VM's delete waits out its KV cluster
+  and its disks.
+- **The delete outlives the removal.** It runs as a child that a cancel of the removal does not
+  stop; a removal that fails or is cancelled after the host's delete but before the child started
+  starts it on its way out.
+
+The cost: a VM on a KV cluster that never comes back keeps its removal running, and its Agent
+undeleted, until a person stops it.
+
 ### Why the Agent goes last
 
 The host is still running the discovery image, and its agent registers again within a minute once
@@ -110,7 +128,8 @@ its TTL.
 - A run that finds nothing succeeds, so a re-run after a partial removal finishes the job.
 - Every delete is re-checked against a bound Agent right before it is made.
 - A VM is deleted only when it carries the `redbull.io/created-by` label read from its
-  BareMetalHost, so a hand-made VM, or another run's VM of the same name, stays.
+  BareMetalHost and this MCE's `redbull.io/mce`, so a hand-made VM, or another run's VM of the
+  same name, stays. It is checked before the host is touched, and again right before the delete.
 
 ---
 
@@ -120,19 +139,19 @@ its TTL.
 |---|---|
 | Removed | What was deleted: BareMetalHost, NMStateConfig, Secret, Agents |
 | `pxe_kept`, `pxe_failed` | MACs left on the PXE VM because they belong to another MCE, and cleanups that failed |
-| VM | For a VM: the KV cluster and the VM deleted |
+| VM | For a VM: `vm_removed` (set on every result, false for bare metal), the KV cluster, the VM, the delete's run, and `vm_storage_left`: what the storage array kept |
 
 ---
 
 ## 6 :: Built today vs. the architecture
 
-`team-redbull/workflows`, `main`, as of 2026-11-26:
+`team-redbull/workflows`, as of 2026-11-30 (rows 2 and 3: [team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open):
 
 | # | Architecture | Built today |
 |---|---|---|
 | 1 | The Inventory Controller starts this run for every used Agent that is free again (AD34) | herzi starts only `add-server-to-mce`; the collector is a proposal (herzi PR #1) |
-| 2 | For a VM, the run deletes the VM right after metal3 releases its BareMetalHost (AD36) | Still to be built. Today the VM stays on its KV cluster, Halted: counted against its cluster's capacity, and still offered by server-scan while it keeps its `redfish-enabled` label |
-| 3 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` | Still to be built (naming convention, open item 5) |
+| 2 | For a VM, the run deletes the VM right after metal3 releases its BareMetalHost (AD36) | Built ([team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29)) |
+| 3 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` | Built: `add-server-to-mce` writes them (merged 2026-11-30) |
 | 4 | Phases 1 to 6, as above | Built |
 
 ---
@@ -140,6 +159,7 @@ its TTL.
 ## 7 :: Open questions
 
 1. **A VM whose BareMetalHost is already gone.** Its two labels went with it, so the run needs
-   another way to find the VM: by name across the site's KV clusters, or from server-scan.
+   another way to find the VM: by name across the site's KV clusters, or from server-scan. The
+   removal itself no longer leaves one behind (above); a host deleted by hand still does.
 2. **Wiping bare metal.** Reinstalling overwrites the install disk only; other disks keep their
    data (procedure 19, D5).
