@@ -61,10 +61,16 @@ before anything changes.
 The VM is deleted as soon as metal3 has let its BareMetalHost go, not after the rest of the
 removal:
 
-- **Not before.** metal3 releases a host only after powering it off through its BMC, and a VM's
-  BMC is its own kubevirt-redfish. A VM deleted under a live BareMetalHost would leave metal3
-  unable to finish, and would leave the boot ISO disk kubevirt-redfish made for it, which it deletes
-  only when metal3 ejects the media.
+- **Not before.** metal3 deprovisions a deleted host through its BMC, and a VM's BMC is its own
+  kubevirt-redfish. With the VM already gone, every power-off and teardown fails. metal3 does
+  release the host in the end: it gives up, puts the Ironic node in maintenance and deletes it, and
+  nothing is left. But it goes there through error states and retries with backoff. Measured on a
+  lab MCE (OpenShift 4.22, MCE 5.0, 2026-11-30), with two hosts in the same state (`provisioning`,
+  Ironic `wait call-back`): **39 seconds** with the VM still there, **12 minutes 49 seconds** with
+  the VM deleted first. That run spent about 5 minutes waiting for Ironic's running deploy to fail,
+  then failed deprovisioning and the power-off three times each, with the BareMetalHost in
+  `error` and the Ironic node in error and maintenance meanwhile. One run of each order, on hosts
+  that had not served a cluster.
 - **Not later.** Once the BareMetalHost is gone, its two labels are gone too: the only record of
   which KV cluster holds the VM, and which VM there, is the running removal itself. Every step
   between "host gone" and "VM gone" is a step where a failure or a terminate leaves a Halted VM
