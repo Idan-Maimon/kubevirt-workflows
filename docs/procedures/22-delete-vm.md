@@ -41,7 +41,7 @@ same name, stays.
 | # | Step | Runs on | Action |
 |---|---|---|---|
 | 1 | Read the labels | MCE queue | `remove-server-from-mce` reads the BareMetalHost's `redbull.io/kv-cluster` and `redbull.io/created-by` in its first step, before it deletes the host |
-| 2 | Check the VM | KV cluster's worker | Before the host is touched, `delete-vm`'s own read-only inspection: the VM of the server's name must carry that run id and this MCE's `redbull.io/mce`, or the removal ends with nothing changed |
+| 2 | Check the VM | KV cluster's worker | Before the host is touched, `delete-vm`'s own read-only inspection: it confirms that the VM of the server's name carries that run id and this MCE's `redbull.io/mce`; any other VM ends the removal with nothing changed |
 | 3 | Host gone | MCE queue | metal3 has powered the VM off through kubevirt-redfish and released the BareMetalHost; the NMStateConfig and BMC Secret are deleted ([02](02-remove-server-from-mce.md)). The Agent and the PXE entries are cleared only after the VM's delete |
 | 4 | `deleting-vm` | KV cluster's worker | The `delete-vm` workflow, as the removal's child, on `delete-vm-<kv cluster>_<vm>`: the VM (checked again), its DataVolumes and its claims are deleted, then it waits until their PersistentVolumes are gone — "the PersistentVolume is gone" standing for "the volume left the array". It never gives up on the cluster: an outage, a 403 and a disk held by a pod are waited out. A `Retain` volume or a snapshot left in the array is reported, and the removal completes listing it |
 | 5 | Room given back | KV cluster | The VM and its disks are gone: kubevirt-redfish drops the system, server-scan drops the server at its next collection, and the cluster's figures show the room |

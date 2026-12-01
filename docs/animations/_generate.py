@@ -305,10 +305,7 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
 
 WORKFLOWS["02-remove-server-from-mce"] = dict(
     title="02 :: Remove Server from MCE",
-    subtitle="One start per server takes it out of an MCE's inventory, so a machine that has served a "
-             "cluster is never reused as it is (AD23). Bare metal goes back to server-scan for a full "
-             "reinstall; a VM is deleted as the last step (AD36). Where main differs today, the step says so "
-             "(procedure 02, §6).",
+    subtitle="One start per server takes it out of an MCE's inventory, so a machine that has served a cluster is never reused as it is (AD23). Bare metal goes back to server-scan for a full reinstall; a VM is deleted right after metal3 releases its host, before the Agent (AD36). Where main differs today, the step says so (procedure 02, §6).",
     look="v2",
     nodes={"ctl":  NK(20, 30, "Inventory Controller", "collects used Agents", "actor"),
            "tmp":  NK(385, 30, "Temporal", "remove-server-from-mce-<server>", "orch", 230),
@@ -322,97 +319,23 @@ WORKFLOWS["02-remove-server-from-mce"] = dict(
     group=[{"x": 250, "y": 130, "w": 505, "h": 345, "label": "MCE HUB"},
            {"x": 765, "y": 300, "w": 230, "h": 210, "label": "KV CLUSTER · VMs"}],
     steps=[
-      ("ctl","ctl","both","A used Agent is free","R3 · unbound, labelled claimed",
-       {"call":"the controller's pass: Agents labelled redbull.io/claimed, unbound, unchanged for a grace period",
-        "recv":"ocp-c200-mtl-five-fch2145v1ab: free again after a scale-down",
-        "warn":"Others start the same run: uninstall-server-from-hc as its child, a\n"
-               "cancelled add-server-to-mce in its rollback, an operator.\n\n"
-               "Built today: herzi's collector is still to be built (herzi PR #1)."}),
-
-      ("ctl","tmp","both","Start the removal","One start per server.",
-       {"call":"POST /workflows/server-lifecycle/remove-server-from-mce",
-        "send":"{ \"server_name\": \"ocp-c200-mtl-five-fch2145v1ab\",\n"
-               "  \"mce_cluster\": \"ocp4-prod-mce-five-a\" }",
-        "recv":"202. The workflow id is the server, so a repeated start returns 409"}),
-
-      ("tmp","hubw","both","Hand the run to the MCE","Every call is an activity there.",
-       {"call":"ExecuteActivity -> queue server-lifecycle-activity-ocp4-prod-mce-five-a",
-        "warn":"The workflow holds no credentials; the worker inside the MCE makes every\n"
-               "call to the hub."}),
-
-      ("hubw","bmh","both","Inspect the host","inspecting · BMH, NMState, Agents",
-       {"call":"GET the BareMetalHost, the NMStateConfig and the Agents matched to the host",
-        "recv":"matched by BMAC's bmh label, or by any MAC of the machine, from either\n"
-               "resource or from server-scan",
-        "warn":"Nothing found at all: the run succeeds with nothing to do.\n"
-               "For a VM, the BareMetalHost's redbull.io/kv-cluster and\n"
-               "redbull.io/created-by are read now, before the host is deleted."}),
-
-      ("hubw","agt","both","Refuse a bound Agent","spec.clusterDeploymentName",
-       {"call":"check each Agent's spec.clusterDeploymentName",
-        "recv":"unbound: carry on.   bound: AgentBoundToClusterError, nothing changed",
-        "warn":"The run covers a server that is inventory only. The controller collects\n"
-               "unbound Agents, so its runs pass this check."}),
-
-      ("hubw","bmh","both","Delete NMState and BMH","removing-host · metal3 takes over",
-       {"call":"DELETE NMStateConfig · DELETE metal3.io BareMetalHost   (no Agent bound, re-checked)",
-        "warn":"No separate power-off and no finalizer dropped: metal3's own delete\n"
-               "deprovisions the host, and a finalizer dropped early once orphaned Ironic\n"
-               "nodes that kept forcing a stale power state."}),
-
-      ("bmh","m3","both","metal3 deprovisions","on the BareMetalHost's delete",
-       {"call":"metal3: deprovisioning -> powering off before delete -> deleting",
-        "warn":"metal3 releases its finalizer only once the host is off and its Ironic\n"
-               "node is deleted."}),
-
-      ("m3","m3","BM","Host powered off","through its BMC",
-       {"call":"Ironic, through the BMC: power off",
-        "recv":"the host is off, so it can no longer boot the discovery image"}),
-
-      ("m3","vm","VM","VM powered off","through kubevirt-redfish",
-       {"call":"Ironic, through kubevirt-redfish: power off",
-        "recv":"the VM is stopped on its KV cluster, its disk still in place"}),
-
-      ("hubw","bmh","both","Wait for the BMH to go","awaiting-bmh-deletion · every 15 s",
-       {"call":"GET the BareMetalHost every 15 seconds, up to 15 minutes; then DELETE its BMC Secret",
-        "warn":"Still there after 15 minutes: BmhDeletionTimeoutError, with the Agent\n"
-               "untouched. Usually a BMC that is not answering; a re-run waits for the\n"
-               "same delete."}),
-
-      ("hubw","agt","both","Delete the Agent","removing-agent · last",
-       {"call":"DELETE agent-install.openshift.io/v1beta1 Agent   (re-checked as unbound)",
-        "warn":"Last, because a host still running discovery registers again within a\n"
-               "minute once its Agent disappears."}),
-
-      ("hubw","pxe","both","Clear the PXE entries","removing-pxe-boot · best effort",
-       {"call":"the PXE VM of the MCE's site: clear every MAC of the host",
-        "recv":"MACs pointing at another MCE's boot entry are kept (pxe_kept)",
-        "warn":"Best effort: a failure is reported in pxe_failed, and the removal\n"
-               "completes."}),
-
-      ("hubw","hubw","both","Verify","verifying · nothing left",
-       {"call":"inspect again until no Agent, BareMetalHost or NMStateConfig is left",
-        "recv":"done, or ServerStillPresentError naming what is left"}),
-
-      ("tmp","kvw","VM","Delete the VM","deleting-vm · on the cluster's own queue",
-       {"call":"delete_vm_on_cluster -> queue of ocp4-prod-kv-five-az1-a's worker",
-        "send":"every VM labelled redbull.io/created-by: <run id>, in every namespace",
-        "warn":"The cluster comes from the BareMetalHost's redbull.io/kv-cluster, read in\n"
-               "the first step. Retried until the cluster answers (procedure 22).\n\n"
-               "Built today: this step is still to be built (procedure 02, §6)."}),
-
-      ("kvw","vm","VM","VM and root disk gone","Room given back to the cluster.",
-       {"call":"DELETE kubevirt.io/v1 VirtualMachine ocp-c200-kv32-five-k7q2m9xd",
-        "recv":"the VM and its root disk deleted",
-        "warn":"A Halted VM counts as used for placement and for the KV Capacity\n"
-               "Controller, so the room shows as soon as it is gone."}),
-
-      ("tmp","ctl","both","Removal complete","One used Agent fewer.",
-       {"call":"the run completes",
-        "recv":"bare metal: back in server-scan, for the next install to draw and reinstall\n"
-               "a VM: deleted",
-        "warn":"server-scan's install lock stays with its holder: a caller holding one\n"
-               "releases it itself."}),
+      ("ctl", "ctl", "both", "A used Agent is free", "R3 · unbound, labelled claimed", {"call": "the controller's pass: Agents labelled redbull.io/claimed, unbound, unchanged for a grace period", "recv": "ocp-c200-mtl-five-fch2145v1ab: free again after a scale-down", "warn": "Others start the same run: uninstall-server-from-hc as its child, a\ncancelled add-server-to-mce in its rollback, an operator.\n\nBuilt today: herzi's collector is still to be built (herzi PR #1)."}),
+      ("ctl", "tmp", "both", "Start the removal", "One start per server.", {"call": "POST /workflows/server-lifecycle/remove-server-from-mce", "send": "{ \"server_name\": \"ocp-c200-mtl-five-fch2145v1ab\",\n  \"mce_cluster\": \"ocp4-prod-mce-five-a\" }", "recv": "202. The workflow id is the server, so a repeated start returns 409"}),
+      ("tmp", "hubw", "both", "Hand the run to the MCE", "Every call is an activity there.", {"call": "ExecuteActivity -> queue server-lifecycle-activity-ocp4-prod-mce-five-a", "warn": "The workflow holds no credentials; the worker inside the MCE makes every\ncall to the hub."}),
+      ("hubw", "bmh", "both", "Inspect the host", "inspecting · BMH, NMState, Agents", {"call": "GET the BareMetalHost, the NMStateConfig and the Agents matched to the host", "recv": "matched by BMAC's bmh label, or by any MAC of the machine, from either\nresource or from server-scan", "warn": "Nothing found at all: the run succeeds with nothing to do.\nFor a VM, the BareMetalHost's redbull.io/kv-cluster and\nredbull.io/created-by are read now, before the host is deleted."}),
+      ("hubw", "agt", "both", "Refuse a bound Agent", "spec.clusterDeploymentName", {"call": "check each Agent's spec.clusterDeploymentName", "recv": "unbound: carry on.   bound: AgentBoundToClusterError, nothing changed", "warn": "The run covers a server that is inventory only. The controller collects\nunbound Agents, so its runs pass this check."}),
+      ("tmp", "kvw", "VM", "Check the VM first", "checking-vm · before anything is written", {"call": "inspect_vm_for_deletion -> queue of ocp4-prod-kv-five-az1-a's worker", "recv": "the VM carries redbull.io/created-by: <run id> and this MCE's redbull.io/mce", "warn": "Read-only. A VM that is not the host's, or a host with only one of the two\nlabels, ends the run with nothing changed, so a re-run works. From here on\nnothing gives up: the labels are about to go with the host."}),
+      ("hubw", "bmh", "both", "Delete NMState and BMH", "removing-host · metal3 takes over", {"call": "DELETE NMStateConfig · DELETE metal3.io BareMetalHost   (no Agent bound, re-checked)", "warn": "No separate power-off and no finalizer dropped: metal3's own delete\ndeprovisions the host, and a finalizer dropped early once orphaned Ironic\nnodes that kept forcing a stale power state."}),
+      ("bmh", "m3", "both", "metal3 deprovisions", "on the BareMetalHost's delete", {"call": "metal3: deprovisioning -> powering off before delete -> deleting", "warn": "metal3 releases its finalizer only once the host is off and its Ironic\nnode is deleted."}),
+      ("m3", "m3", "BM", "Host powered off", "through its BMC", {"call": "Ironic, through the BMC: power off", "recv": "the host is off, so it can no longer boot the discovery image"}),
+      ("m3", "vm", "VM", "VM powered off", "through kubevirt-redfish", {"call": "Ironic, through kubevirt-redfish: power off", "recv": "the VM is stopped on its KV cluster, its disk still in place"}),
+      ("hubw", "bmh", "both", "Wait for the BMH to go", "awaiting-bmh-deletion · every 15 s", {"call": "GET the BareMetalHost every 15 seconds, up to 15 minutes; then DELETE its BMC Secret", "warn": "Still there after 15 minutes: BmhDeletionTimeoutError, with the Agent\nuntouched. Usually a BMC that is not answering; a re-run waits for the\nsame delete. A VM's host is never given up on: every 5 minutes after."}),
+      ("tmp", "kvw", "VM", "Delete the VM", "deleting-vm · on the cluster's own queue", {"call": "delete-vm, as a child -> the worker of ocp4-prod-kv-five-az1-a", "send": "the VM of the server's name, checked again: its DataVolumes and claims too", "warn": "The cluster comes from the BareMetalHost's redbull.io/kv-cluster, read in\nthe first step. Started as soon as metal3 has let the host go, since the label\nwent with it. It never gives up on the cluster, and a cancel of the removal\ndoes not stop it (procedure 22)."}),
+      ("kvw", "vm", "VM", "VM and root disk gone", "Room given back to the cluster.", {"call": "DELETE kubevirt.io/v1 VirtualMachine ocp-c200-kv32-five-k7q2m9xd", "recv": "the VM, its disks and their PersistentVolumes gone", "warn": "A Halted VM counts as used for placement and for the KV Capacity\nController, so the room shows as soon as it is gone."}),
+      ("hubw", "agt", "both", "Delete the Agent", "removing-agent · last", {"call": "DELETE agent-install.openshift.io/v1beta1 Agent   (re-checked as unbound)", "warn": "Last, because a host still running discovery registers again within a\nminute once its Agent disappears."}),
+      ("hubw", "pxe", "both", "Clear the PXE entries", "removing-pxe-boot · best effort", {"call": "the PXE VM of the MCE's site: clear every MAC of the host", "recv": "MACs pointing at another MCE's boot entry are kept (pxe_kept)", "warn": "Best effort: a failure is reported in pxe_failed, and the removal\ncompletes."}),
+      ("hubw", "hubw", "both", "Verify", "verifying · nothing left", {"call": "inspect again until no Agent, BareMetalHost or NMStateConfig is left", "recv": "done, or ServerStillPresentError naming what is left"}),
+      ("tmp", "ctl", "both", "Removal complete", "One used Agent fewer.", {"call": "the run completes", "recv": "bare metal: back in server-scan, for the next install to draw and reinstall\na VM: deleted", "warn": "server-scan's install lock stays with its holder: a caller holding one\nreleases it itself."}),
     ])
 
 WORKFLOWS["21-create-vm"] = dict(
@@ -535,14 +458,14 @@ WORKFLOWS["21-create-vm"] = dict(
 WORKFLOWS["22-delete-vm"] = dict(
     title="22 :: Delete VM",
     subtitle="A VM is deleted by its owner label, redbull.io/created-by, through the worker inside its "
-             "KV cluster: as the last step of remove-server-from-mce (AD23, AD36), or by "
+             "KV cluster: by remove-server-from-mce right after metal3 releases the VM's host (AD23, AD36), or by "
              "delete-stray-vm for a VM a create left behind.",
     look="v2",
     mode_labels=("Started by", "remove-server-from-mce", "create-vm (stray)"),
     tags={"BM": "removal", "VM": "stray"},
     nodes={"cvm":  NK(20, 30, "create-vm", "moved on from a cluster", "orch"),
            "dsv":  NK(20, 130, "delete-stray-vm", "an abandoned child", "orch"),
-           "rsm":  NK(20, 260, "remove-server-from-mce", "its last step (AD36)", "orch"),
+           "rsm":  NK(20, 260, "remove-server-from-mce", "after the host goes (AD36)", "orch"),
            "hubw": NK(330, 260, "server-lifecycle worker", "the MCE", "hub"),
            "bmh":  NK(330, 380, "BareMetalHost", "kv-cluster · created-by", "hub"),
            "kvw":  NK(600, 130, "KV cluster worker", "the VM's own cluster", "svc"),
@@ -566,15 +489,23 @@ WORKFLOWS["22-delete-vm"] = dict(
                "Built today: these labels on the BareMetalHost are still to be built\n"
                "(naming convention, open item 5)."}),
 
-      ("hubw","hubw","BM","Host, NMState, Agent removed","phases 3 to 6 of procedure 02",
-       {"call":"delete the NMStateConfig and the BareMetalHost (metal3 powers the VM off\n"
-               "through kubevirt-redfish), delete the Agent, clear the PXE entries, verify",
-        "warn":"The VM is stopped, and nothing on the MCE refers to it any more."}),
+      ("hubw","kvw","BM","Check the VM first","checking-vm · read-only, before anything is written",
+       {"call":"delete-vm's inspection, on ocp4-prod-kv-five-az1-a's worker",
+        "recv":"the VM of the server's name, carrying that run id and this MCE's redbull.io/mce",
+        "warn":"Any other VM, or a worker of another cluster, ends the removal with nothing\n"
+               "changed, so a re-run still finds the VM by the host's labels."}),
 
-      ("hubw","kvw","BM","Delete the VM","deleting-vm · on the cluster's own queue",
-       {"call":"delete_vm_on_cluster -> queue of ocp4-prod-kv-five-az1-a's worker",
-        "send":"every VM labelled redbull.io/created-by: <run id>, in every namespace",
-        "warn":"Retried until the cluster answers.\n\n"
+      ("hubw","hubw","BM","Host removed","removing-host · awaiting-bmh-deletion",
+       {"call":"delete the NMStateConfig and the BareMetalHost; metal3 powers the VM off\n"
+               "through its kubevirt-redfish, deletes the Ironic node and releases the host",
+        "warn":"The VM stays until the host is released, because metal3 deprovisions through\n"
+               "the VM's own Redfish: 39 s in the lab, against almost 13 minutes with the VM\n"
+               "deleted first."}),
+
+      ("hubw","kvw","BM","Delete the VM","deleting-vm · right after the host goes",
+       {"call":"start delete-vm on ocp4-prod-kv-five-az1-a's worker",
+        "send":"the VM's name, its run id and this MCE",
+        "warn":"The delete outlives the removal: a cancel of the removal leaves it running.\n\n"
                "Built today: this step is still to be built (procedure 02, §6)."}),
 
       ("cvm","dsv","VM","Start the cleanup","cluster a did not answer",
@@ -588,11 +519,13 @@ WORKFLOWS["22-delete-vm"] = dict(
         "warn":"A refusal no retry can fix fails the run, naming the label to delete by\n"
                "hand."}),
 
-      ("kvw","vm","both","VM deleted","with its root disk",
-       {"call":"DELETE kubevirt.io/v1 VirtualMachine, labelled redbull.io/created-by: <run id>",
-        "recv":"the VM and its root disk deleted",
+      ("kvw","vm","both","VM deleted","with its disks",
+       {"call":"removal: delete-vm deletes the VirtualMachine, its DataVolumes and its claims\n"
+               "stray: delete_vm_on_cluster deletes every VM labelled with the run id",
+        "recv":"the VM and its disks deleted; delete-vm waits until their PersistentVolumes are gone",
         "warn":"Only a VM carrying that run id: a hand-made VM, or another run's VM of\n"
-               "the same name, stays."}),
+               "the same name, stays. A Retain volume or a snapshot left in the array is\n"
+               "listed for a person."}),
 
       ("vm","kvr","both","Redfish system gone","kubevirt-redfish drops it",
        {"call":"the Redfish system goes with the VM"}),
@@ -603,6 +536,10 @@ WORKFLOWS["22-delete-vm"] = dict(
       ("vm","fig","both","Room given back","Halted VMs count as used",
        {"warn":"create-vm's placement and the KV Capacity Controller both count Halted\n"
                "VMs, so the room shows as soon as the VM is gone."}),
+
+      ("hubw","hubw","BM","Agent and PXE cleared","removing-agent · removing-pxe-boot · verifying",
+       {"warn":"These run even when the VM delete fails; the removal then fails, naming the\n"
+               "VM's KV cluster and run id, so a person can finish the delete."}),
     ])
 
 WORKFLOWS["03-create-hosted-cluster"] = dict(
@@ -773,8 +710,8 @@ WORKFLOWS["19-remove-server-from-nodepool"] = dict(
       ("ctl","tmp","both","Collect the machine","remove-server-from-mce, one start per server.",
        {"call":"POST /workflows/server-lifecycle/remove-server-from-mce   server_name=<server>"}),
 
-      ("tmp","kv","VM","The VM is deleted","The removal's last step (AD36).",
-       {"call":"delete_vm_on_cluster, by the BareMetalHost's redbull.io/created-by",
+      ("tmp","kv","VM","The VM is deleted","Right after metal3 releases the host (AD36).",
+       {"call":"delete-vm, by the BareMetalHost's redbull.io/kv-cluster and redbull.io/created-by",
         "warn":"Built today: this step is still to be built (procedure 02, §6)."}),
 
       ("tmp","scan","BM","Back to server-scan","Reinstalled from scratch by the next install that draws it.",
@@ -887,7 +824,7 @@ WORKFLOWS["20-remove-node-flow-draft"] = dict(
                "be built."}),
 
       ("ctl","kv","both","VM deleted; bare metal reinstalled","AD23, AD36: never reused as it is.",
-       {"warn":"VM: deleted as remove-server-from-mce's last step, by its run-id label (AD36).\n"
+       {"warn":"VM: deleted by remove-server-from-mce right after metal3 releases its host (AD36).\n"
                "Bare metal: back to server-scan, reinstalled from scratch by the next install."}),
     ])
 

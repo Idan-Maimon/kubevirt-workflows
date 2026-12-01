@@ -89,7 +89,7 @@
 <body>
 <header>
   <h1>22 :: Delete VM</h1>
-  <div class="sub">A VM is deleted by its owner label, redbull.io/created-by, through the worker inside its KV cluster: as the last step of remove-server-from-mce (AD23, AD36), or by delete-stray-vm for a VM a create left behind.</div>
+  <div class="sub">A VM is deleted by its owner label, redbull.io/created-by, through the worker inside its KV cluster: by remove-server-from-mce right after metal3 releases the VM's host (AD23, AD36), or by delete-stray-vm for a VM a create left behind.</div>
   <div class="legend">
     <span><i style="background:#3ecf8e"></i>requester</span>
     <span><i style="background:#4da3ff"></i>orchestration</span>
@@ -154,7 +154,7 @@ const NODES = {
     "w": 200,
     "h": 50,
     "t": "remove-server-from-mce",
-    "s": "its last step (AD36)",
+    "s": "after the host goes (AD36)",
     "k": "orch"
   },
   "hubw": {
@@ -263,13 +263,25 @@ const RAW   = [
   ],
   [
     "hubw",
+    "kvw",
+    "BM",
+    "Check the VM first",
+    "checking-vm \u00b7 read-only, before anything is written",
+    {
+      "call": "delete-vm's inspection, on ocp4-prod-kv-five-az1-a's worker",
+      "recv": "the VM of the server's name, carrying that run id and this MCE's redbull.io/mce",
+      "warn": "Any other VM, or a worker of another cluster, ends the removal with nothing\nchanged, so a re-run still finds the VM by the host's labels."
+    }
+  ],
+  [
+    "hubw",
     "hubw",
     "BM",
-    "Host, NMState, Agent removed",
-    "phases 3 to 6 of procedure 02",
+    "Host removed",
+    "removing-host \u00b7 awaiting-bmh-deletion",
     {
-      "call": "delete the NMStateConfig and the BareMetalHost (metal3 powers the VM off\nthrough kubevirt-redfish), delete the Agent, clear the PXE entries, verify",
-      "warn": "The VM is stopped, and nothing on the MCE refers to it any more."
+      "call": "delete the NMStateConfig and the BareMetalHost; metal3 powers the VM off\nthrough its kubevirt-redfish, deletes the Ironic node and releases the host",
+      "warn": "The VM stays until the host is released, because metal3 deprovisions through\nthe VM's own Redfish: 39 s in the lab, against almost 13 minutes with the VM\ndeleted first."
     }
   ],
   [
@@ -277,11 +289,11 @@ const RAW   = [
     "kvw",
     "BM",
     "Delete the VM",
-    "deleting-vm \u00b7 on the cluster's own queue",
+    "deleting-vm \u00b7 right after the host goes",
     {
-      "call": "delete_vm_on_cluster -> queue of ocp4-prod-kv-five-az1-a's worker",
-      "send": "every VM labelled redbull.io/created-by: <run id>, in every namespace",
-      "warn": "Retried until the cluster answers.\n\nBuilt today: this step is still to be built (procedure 02, \u00a76)."
+      "call": "start delete-vm on ocp4-prod-kv-five-az1-a's worker",
+      "send": "the VM's name, its run id and this MCE",
+      "warn": "The delete outlives the removal: a cancel of the removal leaves it running.\n\nBuilt today: this step is still to be built (procedure 02, \u00a76)."
     }
   ],
   [
@@ -312,11 +324,11 @@ const RAW   = [
     "vm",
     "both",
     "VM deleted",
-    "with its root disk",
+    "with its disks",
     {
-      "call": "DELETE kubevirt.io/v1 VirtualMachine, labelled redbull.io/created-by: <run id>",
-      "recv": "the VM and its root disk deleted",
-      "warn": "Only a VM carrying that run id: a hand-made VM, or another run's VM of\nthe same name, stays."
+      "call": "removal: delete-vm deletes the VirtualMachine, its DataVolumes and its claims\nstray: delete_vm_on_cluster deletes every VM labelled with the run id",
+      "recv": "the VM and its disks deleted; delete-vm waits until their PersistentVolumes are gone",
+      "warn": "Only a VM carrying that run id: a hand-made VM, or another run's VM of\nthe same name, stays. A Retain volume or a snapshot left in the array is\nlisted for a person."
     }
   ],
   [
@@ -347,6 +359,16 @@ const RAW   = [
     "Halted VMs count as used",
     {
       "warn": "create-vm's placement and the KV Capacity Controller both count Halted\nVMs, so the room shows as soon as the VM is gone."
+    }
+  ],
+  [
+    "hubw",
+    "hubw",
+    "BM",
+    "Agent and PXE cleared",
+    "removing-agent \u00b7 removing-pxe-boot \u00b7 verifying",
+    {
+      "warn": "These run even when the VM delete fails; the removal then fails, naming the\nVM's KV cluster and run id, so a person can finish the delete."
     }
   ]
 ];
