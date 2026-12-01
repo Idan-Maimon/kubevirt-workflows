@@ -1,6 +1,6 @@
 {
   "title": "OCP KubeVirt platform: build status",
-  "updated": "2026-11-26",
+  "updated": "2026-12-01",
   "statuses": {
     "done": {
       "label": "Done"
@@ -52,15 +52,15 @@
           "name": "add-server-to-mce",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "Bare metal done; the draw comes from the InfraEnv's agentLabels. Not yet: the create-vm child for VM pools (AD29), the zone in the draw, and the installed-by and VM labels on its objects (AD37).",
-          "link": "https://github.com/team-redbull/workflows"
+          "note": "On main: bare metal, and VM pools through a create-vm child (AD29), switched off in production until remove-server-from-mce deletes VMs. Every install labels its objects installed-by with its run id (AD37), and a VM's BareMetalHost with kv-cluster and created-by. Not yet: the zone in the draw.",
+          "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/server_lifecycle/add_server_to_mce.py"
         },
         {
           "name": "remove-server-from-mce",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "BareMetalHost and NMStateConfig deleted, metal3 powering the host off; Agent; PXE entries. Not yet: deleting a VM server's VM right after its host is released (AD36).",
-          "link": "https://github.com/team-redbull/workflows"
+          "note": "BareMetalHost and NMStateConfig deleted, metal3 powering the host off; Agent; PXE entries; by server_names. Not yet: deleting a VM server's VM right after its host goes (AD36), in workflows#29, open.",
+          "link": "https://github.com/team-redbull/workflows/pull/29"
         },
         {
           "name": "uninstall-server-from-hc",
@@ -80,7 +80,7 @@
           "name": "provision-dell-server",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "Built; its worker is not deployed.",
+          "note": "Built; its worker is not deployed. PR #27, open, moves it off main.",
           "link": "https://github.com/team-redbull/workflows"
         },
         {
@@ -108,7 +108,7 @@
           "name": "create-vm",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "On main, its deployment still to be confirmed: the zone lock, the oldest KV cluster that fits, a worker in each KV cluster, serial names, KubeMacPool's MAC, a failed create moving on. Not yet: started as add-server-to-mce's child (AD29), and the kv-cluster label.",
+          "note": "On main: started as add-server-to-mce's child (AD29) or by its own route; the zone lock, the oldest KV cluster that fits, a worker in each KV cluster, serial names, KubeMacPool's MAC, the created-by and kv-cluster labels. Switched off in production with add-server-to-mce's VM path.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/create_vm.py"
         },
         {
@@ -124,6 +124,13 @@
           "status": "partial",
           "note": "On main: removes a VM that a create-vm run left on a cluster it moved on from, by its run-id label. Its deployment is still to be confirmed.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_stray_vm.py"
+        },
+        {
+          "name": "delete-vm",
+          "owner": "team-redbull/workflows",
+          "status": "partial",
+          "note": "On main: deletes one VM by name with every volume of it, once it confirms the VM is create-vm's for the caller's MCE. remove-server-from-mce starts it once workflows#29 merges.",
+          "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_vm.py"
         },
         {
           "name": "upgrade-cluster",
