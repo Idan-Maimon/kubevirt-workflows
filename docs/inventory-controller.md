@@ -222,6 +222,4 @@ The collector's grace period and its limit of removals open per pool are set in 
 - **A claim that several pools can satisfy:** which pool the controller orders from, when a
   NodePool's selector matches more than one InfraEnv. How InfraEnvs are ranked is not decided.
 - **The spares per pool:** the starting number for each machine type.
-- **VM pools: decided, not built.** `add-server-to-mce` starts `create-vm` as a child for a VM
-  InfraEnv (AD29).
 - **Live rollout.** herzi has not run against a real hub, and every pool defaults to dry run.

@@ -327,8 +327,8 @@ const RAW   = [
     "with its disks",
     {
       "call": "removal: delete-vm deletes the VirtualMachine, its DataVolumes and its claims\nstray: delete_vm_on_cluster deletes every VM labelled with the run id",
-      "recv": "the VM and its disks deleted; delete-vm waits until their PersistentVolumes are gone",
-      "warn": "Only a VM carrying that run id: a hand-made VM, or another run's VM of\nthe same name, stays. A Retain volume or a snapshot left in the array is\nlisted for a person."
+      "recv": "the VM and its disks deleted; delete-vm waits up to 15 minutes for their\nPersistentVolumes to go",
+      "warn": "Only a VM carrying that run id: a hand-made VM, or another run's VM of\nthe same name, stays. Whatever is still in the array after the 15 minutes\nis listed for a person: a Retain volume, a volume the CSI driver has not\nremoved, a snapshot."
     }
   ],
   [

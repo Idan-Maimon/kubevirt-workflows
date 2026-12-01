@@ -7,8 +7,8 @@
 |---|---|
 | **Trigger** | `remove-server-from-mce`, right after metal3 releases the VM's BareMetalHost, for a VM server (AD36); `create-vm`, for a VM left on a cluster it moved on from (`delete-stray-vm`) or for its own VM when it ends without it |
 | **Runs on** | The worker inside the VM's KV cluster, on that cluster's own queue |
-| **Finds the VM by** | Its `redbull.io/created-by` label: the id of the `create-vm` run that built it |
-| **Deletes** | That VM and its disks: after a removal, its DataVolumes and claims, waiting until their PersistentVolumes are gone; for `create-vm`, the VM and its root disk |
+| **Finds the VM by** | After a removal, the server's name, confirmed by its `redbull.io/created-by` (the id of the `create-vm` run that built it) and `redbull.io/mce`. For `create-vm`'s own deletes, the `redbull.io/created-by` label |
+| **Deletes** | That VM and its disks: after a removal, its DataVolumes and claims, waiting up to 15 minutes for their PersistentVolumes to go; for `create-vm`, the VM and its root disk |
 
 ---
 
@@ -43,7 +43,7 @@ same name, stays.
 | 1 | Read the labels | MCE queue | `remove-server-from-mce` reads the BareMetalHost's `redbull.io/kv-cluster` and `redbull.io/created-by` in its first step, before it deletes the host |
 | 2 | Check the VM | KV cluster's worker | Before the host is touched, `delete-vm`'s own read-only inspection: it confirms that the VM of the server's name carries that run id and this MCE's `redbull.io/mce`; any other VM ends the removal with nothing changed |
 | 3 | Host gone | MCE queue | metal3 has powered the VM off through kubevirt-redfish and released the BareMetalHost; the NMStateConfig and BMC Secret are deleted ([02](02-remove-server-from-mce.md)). The Agent and the PXE entries are cleared only after the VM's delete |
-| 4 | `deleting-vm` | KV cluster's worker | The `delete-vm` workflow, as the removal's child, on `delete-vm-<kv cluster>_<vm>`: the VM (checked again), its DataVolumes and its claims are deleted, then it waits until their PersistentVolumes are gone — "the PersistentVolume is gone" standing for "the volume left the array". It never gives up on the cluster: an outage, a 403 and a disk held by a pod are waited out. A `Retain` volume or a snapshot left in the array is reported, and the removal completes listing it |
+| 4 | `deleting-vm` | KV cluster's worker | The `delete-vm` workflow, as the removal's child, on `delete-vm-<kv cluster>_<vm>`: the VM (checked again), its DataVolumes and its claims are deleted, then it waits up to 15 minutes for their PersistentVolumes to go — "the PersistentVolume is gone" standing for "the volume left the array". It never gives up on the cluster: an outage, a 403, and a VM, DataVolume or claim that does not go, such as a disk held by a pod, are waited out round after round. Whatever is still in the array after the 15 minutes is reported, and the removal completes listing it: a `Retain` volume, a volume the CSI driver has not removed, a snapshot of a disk, or a claim left alone because a cut-short name hides whether it is the VM's boot ISO |
 | 5 | Room given back | KV cluster | The VM and its disks are gone: kubevirt-redfish drops the system, server-scan drops the server at its next collection, and the cluster's figures show the room |
 
 ### After a create that moved on (`delete-stray-vm`)

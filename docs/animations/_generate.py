@@ -542,10 +542,12 @@ WORKFLOWS["22-delete-vm"] = dict(
       ("kvw","vm","both","VM deleted","with its disks",
        {"call":"removal: delete-vm deletes the VirtualMachine, its DataVolumes and its claims\n"
                "stray: delete_vm_on_cluster deletes every VM labelled with the run id",
-        "recv":"the VM and its disks deleted; delete-vm waits until their PersistentVolumes are gone",
+        "recv":"the VM and its disks deleted; delete-vm waits up to 15 minutes for their\n"
+               "PersistentVolumes to go",
         "warn":"Only a VM carrying that run id: a hand-made VM, or another run's VM of\n"
-               "the same name, stays. A Retain volume or a snapshot left in the array is\n"
-               "listed for a person."}),
+               "the same name, stays. Whatever is still in the array after the 15 minutes\n"
+               "is listed for a person: a Retain volume, a volume the CSI driver has not\n"
+               "removed, a snapshot."}),
 
       ("vm","kvr","both","Redfish system gone","kubevirt-redfish drops it",
        {"call":"the Redfish system goes with the VM"}),

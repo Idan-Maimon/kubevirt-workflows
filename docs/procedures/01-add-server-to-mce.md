@@ -138,8 +138,9 @@ host is gone. A resource under the VM's name on the MCE that belongs to another 
 ### Cancellation
 
 A cancelled run that has written to the MCE takes the machine out through a
-`remove-server-from-mce-<server>` child. Bare metal then has its lock released. A VM is then
-deleted; a delete still unfinished after 10 minutes is reported with where the VM is.
+`remove-server-from-mce-<server>` child, which also deletes a VM right after metal3 releases its
+host (AD36). Bare metal then has its lock released. A cancel that came before the VM's
+BareMetalHost existed leaves the removal no labels to follow, so the run deletes the VM itself.
 
 A cancel before the VM exists stops the `create-vm` child, which removes its own VM, and so does a
 parent terminated while the child runs. An installed machine stays.
@@ -191,6 +192,7 @@ parent terminated while the child runs. An installed machine stays.
 | 4 | `create-vm` places a VM on the oldest KV cluster that fits, under the zone's lock (AD32, AD33) | Built: `kv_zone_lock.py` hands the zone to one run at a time, and `create-vm` stops at the oldest cluster that fits |
 | 5 | VM names `ocp-<flavor>-kv<cpu>-<site>-<serial>` (naming convention §1) | Built: `create-vm` names VMs this way, with an 8-character serial that is also the VM's SMBIOS serial, and reads the convention's InfraEnv names |
 | 6 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` (naming convention §3.1) | Built |
+| 7 | A cancelled VM run's removal deletes the VM (AD36) | On `main`, `remove-server-from-mce` leaves the VM and the run deletes it itself, giving up after 10 minutes. [team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open, moves the delete into the removal |
 
 ---
 
