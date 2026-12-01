@@ -84,7 +84,7 @@ VM. A terminated run leaves the lock to pass on at the lease's end, and its VM t
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | `add-server-to-mce` starts this run as a child for a VM pool (AD29) | Built (merged 2026-11-30), and switched off in production with `add-server-to-mce`'s VM path. Its own route, `POST /workflows/vm-lifecycle/create-vm`, stays |
+| 1 | `add-server-to-mce` starts this run as a child for a VM pool (AD29) | Built (merged 2026-11-30). Its own route, `POST /workflows/vm-lifecycle/create-vm`, stays |
 | 2 | The VM carries `redbull.io/kv-cluster` | Built |
 | 3 | The zone's lock, the oldest cluster that fits, the serial name, KubeMacPool's MAC, `redbull.io/created-by` | Built |
 

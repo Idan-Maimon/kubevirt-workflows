@@ -89,7 +89,7 @@
 <body>
 <header>
   <h1>22 :: Delete VM</h1>
-  <div class="sub">A VM is deleted by its owner label, redbull.io/created-by, through the worker inside its KV cluster: by remove-server-from-mce right after metal3 releases the VM's host (AD23, AD36), or by delete-stray-vm for a VM a create left behind.</div>
+  <div class="sub">A VM is deleted through the worker inside its KV cluster, once its owner label, redbull.io/created-by, is confirmed: by remove-server-from-mce right after metal3 releases the VM's host, finding it by the server's name (AD23, AD36), or by delete-stray-vm, by that label alone, for a VM a create left behind.</div>
   <div class="legend">
     <span><i style="background:#3ecf8e"></i>requester</span>
     <span><i style="background:#4da3ff"></i>orchestration</span>

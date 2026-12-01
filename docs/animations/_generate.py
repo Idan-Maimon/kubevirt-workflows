@@ -385,8 +385,8 @@ WORKFLOWS["21-create-vm"] = dict(
       ("par","tmp","both","Start the child","create-vm-for-&lt;parent workflow id&gt;",
        {"call":"child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
         "send":"InfraEnv c200-kv32-az1 -> 32 vCPUs · 240 GiB (32 × 7.5) · zone az1 · site five",
-        "warn":"Built today, and switched off in production with add-server-to-mce's VM path.\n"
-               "Its own route, POST /workflows/vm-lifecycle/create-vm, stays (procedure 21, §5)."}),
+        "warn":"Built today. Its own route, POST /workflows/vm-lifecycle/create-vm, stays\n"
+               "(procedure 21, §5)."}),
 
       ("tmp","day1","both","List the zone's clusters","listing-kv-clusters · before the lock",
        {"call":"day1 main, read by the cluster-lifecycle limb (it holds the day1 token)",
@@ -479,9 +479,10 @@ WORKFLOWS["21-create-vm"] = dict(
 
 WORKFLOWS["22-delete-vm"] = dict(
     title="22 :: Delete VM",
-    subtitle="A VM is deleted by its owner label, redbull.io/created-by, through the worker inside its "
-             "KV cluster: by remove-server-from-mce right after metal3 releases the VM's host (AD23, AD36), or by "
-             "delete-stray-vm for a VM a create left behind.",
+    subtitle="A VM is deleted through the worker inside its KV cluster, once its owner label, "
+             "redbull.io/created-by, is confirmed: by remove-server-from-mce right after metal3 releases the VM's "
+             "host, finding it by the server's name (AD23, AD36), or by delete-stray-vm, by that label alone, for "
+             "a VM a create left behind.",
     look="v2",
     mode_labels=("Started by", "remove-server-from-mce", "create-vm (stray)"),
     tags={"BM": "removal", "VM": "stray"},
