@@ -145,7 +145,7 @@ const NODES = {
     "w": 230,
     "h": 50,
     "t": "Temporal",
-    "s": "create-vm-<mce>_<infraEnv>_<slot>",
+    "s": "create-vm-for-<parent workflow id>",
     "k": "orch"
   },
   "day1": {
@@ -252,11 +252,11 @@ const RAW   = [
     "tmp",
     "both",
     "Start the child",
-    "create-vm-&lt;mce&gt;_&lt;infraEnv&gt;_&lt;slot&gt;",
+    "create-vm-for-&lt;parent workflow id&gt;",
     {
-      "call": "child workflow create-vm-ocp4-prod-mce-five-a_c200-kv32-az1_1",
+      "call": "child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
       "send": "InfraEnv c200-kv32-az1 -> 32 vCPUs \u00b7 240 GiB (32 \u00d7 7.5) \u00b7 zone az1 \u00b7 site five",
-      "warn": "Built today: create-vm is started through its own route,\nPOST /workflows/vm-lifecycle/create-vm (procedure 21, \u00a75)."
+      "warn": "Built today, and switched off in production with add-server-to-mce's VM path.\nIts own route, POST /workflows/vm-lifecycle/create-vm, stays (procedure 21, \u00a75)."
     }
   ],
   [

@@ -61,11 +61,11 @@ same name, stays.
 
 ## 4 :: Built today vs. the architecture
 
-`team-redbull/workflows`, as of 2026-11-30:
+`team-redbull/workflows`, `main`, as of 2026-12-01:
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | `remove-server-from-mce` deletes a VM server's VM right after metal3 releases its BareMetalHost | Built: the labels (merged 2026-11-30), `delete-vm` and the `deleting-vm` step ([team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open) |
+| 1 | `remove-server-from-mce` deletes a VM server's VM right after metal3 releases its BareMetalHost | The labels and `delete-vm` are on `main`; the `deleting-vm` step that starts it is in [team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open |
 | 2 | `delete-stray-vm` removes a VM left on a cluster `create-vm` moved on from | Built |
 | 3 | `create-vm` deletes its own VM when it ends without it | Built |
 | 4 | `delete_vm_on_cluster`, on each KV cluster's worker, deletes by the run-id label | Built |

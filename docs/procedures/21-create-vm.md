@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | **Trigger** | `add-server-to-mce` for a VM pool, as its child (AD29) |
-| **Workflow id** | `create-vm-<mce>_<infraEnv>_<slot>`, the parent's slot. The run id names the VM's owner |
+| **Workflow id** | `create-vm-for-<parent workflow id>` as `add-server-to-mce`'s child; `create-vm-<mce>_<infraEnv>_<slot>` through its own route. The run id names the VM's owner |
 | **Runs on** | The cluster-lifecycle limb, for day1; the zone's `kv-zone-lock` run; the worker inside each KV cluster, on that cluster's own queue |
 | **Builds** | One VirtualMachine, Halted, on the oldest KV cluster of the zone that fits (AD32, AD33) |
 
@@ -80,12 +80,12 @@ VM. A terminated run leaves the lock to pass on at the lease's end, and its VM t
 
 ## 5 :: Built today vs. the architecture
 
-`team-redbull/workflows`, `main`, as of 2026-11-26:
+`team-redbull/workflows`, `main`, as of 2026-12-01:
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | `add-server-to-mce` starts this run as a child for a VM pool (AD29) | Started through its own route, `POST /workflows/vm-lifecycle/create-vm` |
-| 2 | The VM carries `redbull.io/kv-cluster` | Still to be built (naming convention, open item 5) |
+| 1 | `add-server-to-mce` starts this run as a child for a VM pool (AD29) | Built (merged 2026-11-30), and switched off in production with `add-server-to-mce`'s VM path. Its own route, `POST /workflows/vm-lifecycle/create-vm`, stays |
+| 2 | The VM carries `redbull.io/kv-cluster` | Built |
 | 3 | The zone's lock, the oldest cluster that fits, the serial name, KubeMacPool's MAC, `redbull.io/created-by` | Built |
 
 ---

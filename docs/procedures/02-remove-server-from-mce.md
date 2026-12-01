@@ -145,12 +145,12 @@ its TTL.
 
 ## 6 :: Built today vs. the architecture
 
-`team-redbull/workflows`, as of 2026-11-30 (rows 2 and 3: [team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open):
+`team-redbull/workflows`, `main`, as of 2026-12-01:
 
 | # | Architecture | Built today |
 |---|---|---|
 | 1 | The Inventory Controller starts this run for every used Agent that is free again (AD34) | herzi starts only `add-server-to-mce`; the collector is a proposal (herzi PR #1) |
-| 2 | For a VM, the run deletes the VM right after metal3 releases its BareMetalHost (AD36) | Built ([team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29)) |
+| 2 | For a VM, the run deletes the VM right after metal3 releases its BareMetalHost (AD36) | In [team-redbull/workflows#29](https://github.com/team-redbull/workflows/pull/29), open. On `main` the run leaves the VM Halted on its KV cluster |
 | 3 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` | Built: `add-server-to-mce` writes them (merged 2026-11-30) |
 | 4 | Phases 1 to 6, as above | Built |
 

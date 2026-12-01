@@ -207,13 +207,12 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
                "a VM of that size."}),
 
       ("tmp","cvm","VM","Build the VM","create-vm child (AD29)",
-       {"call":"child workflow create-vm-ocp4-prod-mce-five-a_c200-kv32-az1_1",
+       {"call":"child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
         "send":"InfraEnv c200-kv32-az1: 32 vCPUs, zone az1",
         "warn":"The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\n"
                "procedure 21.\n\n"
-               "Built today: create-vm runs as its own workflow, started through\n"
-               "POST /workflows/vm-lifecycle/create-vm. The lock and the placement are\n"
-               "built; the child is still to be built (procedure 01, §8)."}),
+               "Built today, and switched off in production until remove-server-from-mce\n"
+               "deletes VMs (procedure 01, §8)."}),
 
       ("cvm","vm","VM","VM created, Halted","KubeMacPool's MAC · kubevirt-redfish exposes it",
        {"call":"CREATE kubevirt.io/v1 VirtualMachine   by the chosen KV cluster's worker",
@@ -271,8 +270,7 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
         "warn":"installed-by lets the controller count the machine once: in flight until\n"
                "its Agent exists, then as a free Agent. A VM's BareMetalHost points at\n"
                "its Redfish endpoint on kubevirt-redfish, and also carries\n"
-               "redbull.io/kv-cluster and redbull.io/created-by for its later delete.\n\n"
-               "Built today: these labels are still to be built (procedure 01, §8)."}),
+               "redbull.io/kv-cluster and redbull.io/created-by for its later delete."}),
 
       ("res","srv","both","Boot the discovery image","Ironic powers the host on.",
        {"call":"Ironic, through the BMC: virtual media, or PXE for IPMI",
@@ -347,7 +345,7 @@ WORKFLOWS["21-create-vm"] = dict(
     mode_labels=("Create", "Lands on the oldest", "Moves on"),
     tags={"BM": "lands", "VM": "moves on"},
     nodes={"par":  NK(20, 30, "add-server-to-mce", "the parent run (AD29)", "orch"),
-           "tmp":  NK(385, 30, "Temporal", "create-vm-<mce>_<infraEnv>_<slot>", "orch", 230),
+           "tmp":  NK(385, 30, "Temporal", "create-vm-for-<parent workflow id>", "orch", 230),
            "day1": NK(780, 30, "day1 repo", "the zone's KV clusters", "svc"),
            "lock": NK(20, 150, "kv-zone-lock", "one run per site and zone", "orch", 180),
            "dsv":  NK(20, 270, "delete-stray-vm", "an abandoned child", "orch", 180),
@@ -360,11 +358,11 @@ WORKFLOWS["21-create-vm"] = dict(
     group=[{"x": 300, "y": 200, "w": 220, "h": 200, "label": "KV CLUSTER a"},
            {"x": 540, "y": 200, "w": 220, "h": 200, "label": "KV CLUSTER b"}],
     steps=[
-      ("par","tmp","both","Start the child","create-vm-&lt;mce&gt;_&lt;infraEnv&gt;_&lt;slot&gt;",
-       {"call":"child workflow create-vm-ocp4-prod-mce-five-a_c200-kv32-az1_1",
+      ("par","tmp","both","Start the child","create-vm-for-&lt;parent workflow id&gt;",
+       {"call":"child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
         "send":"InfraEnv c200-kv32-az1 -> 32 vCPUs · 240 GiB (32 × 7.5) · zone az1 · site five",
-        "warn":"Built today: create-vm is started through its own route,\n"
-               "POST /workflows/vm-lifecycle/create-vm (procedure 21, §5)."}),
+        "warn":"Built today, and switched off in production with add-server-to-mce's VM path.\n"
+               "Its own route, POST /workflows/vm-lifecycle/create-vm, stays (procedure 21, §5)."}),
 
       ("tmp","day1","both","List the zone's clusters","listing-kv-clusters · before the lock",
        {"call":"day1 main, read by the cluster-lifecycle limb (it holds the day1 token)",
@@ -485,9 +483,7 @@ WORKFLOWS["22-delete-vm"] = dict(
        {"call":"GET metal3.io BareMetalHost ocp-c200-kv32-five-k7q2m9xd",
         "recv":"redbull.io/kv-cluster: ocp4-prod-kv-five-az1-a\n"
                "redbull.io/created-by: <the create-vm run id>",
-        "warn":"Read in the first step, because the host is deleted later in the run.\n\n"
-               "Built today: these labels on the BareMetalHost are still to be built\n"
-               "(naming convention, open item 5)."}),
+        "warn":"Read in the first step, because the host is deleted later in the run."}),
 
       ("hubw","kvw","BM","Check the VM first","checking-vm · read-only, before anything is written",
        {"call":"delete-vm's inspection, on ocp4-prod-kv-five-az1-a's worker",

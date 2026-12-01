@@ -91,7 +91,7 @@ once, as a free Agent.
 
 ### 4.3 A VM pool (AD29)
 
-For an InfraEnv of size `kv<cpu>`, the run starts `create-vm-<mce>_<infraEnv>_<slot>` as a child
+For an InfraEnv of size `kv<cpu>`, the run starts `create-vm-for-<parent workflow id>` as a child
 before it draws ([21 :: Create VM](21-create-vm.md)):
 
 1. `create-vm` takes the zone's lock (AD32) and stops at the oldest KV cluster that fits (AD33).
@@ -150,16 +150,16 @@ A cancelled run that has written to the MCE removes the server through a
 
 ## 8 :: Built today vs. the architecture
 
-`team-redbull/workflows`, `main`, as of 2026-11-25:
+`team-redbull/workflows`, `main`, as of 2026-12-01:
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | A VM pool's run builds its VM through a `create-vm` child, then installs that VM (AD29) | `create-vm` runs as its own workflow, started through `POST /workflows/vm-lifecycle/create-vm`, and `add-server-to-mce` draws a VM pool from server-scan like any other pool |
+| 1 | A VM pool's run builds its VM through a `create-vm` child, then installs that VM (AD29) | Built (merged 2026-11-30), and switched off in production until `remove-server-from-mce` deletes VMs ([02](02-remove-server-from-mce.md)) |
 | 2 | The draw matches the zone, which server-scan holds from the ACI leaf (naming convention §2) | The draw matches flavor, size and site (`_POOL_LABELS`) |
-| 3 | Every run labels its objects `redbull.io/installed-by: <run id>` (AD37) | Still to be built |
+| 3 | Every run labels its objects `redbull.io/installed-by: <run id>` (AD37) | Built |
 | 4 | `create-vm` places a VM on the oldest KV cluster that fits, under the zone's lock (AD32, AD33) | Built: `kv_zone_lock.py` hands the zone to one run at a time, and `create-vm` stops at the oldest cluster that fits |
 | 5 | VM names `ocp-<flavor>-kv<cpu>-<site>-<serial>` (naming convention §1) | Built: `create-vm` names VMs this way, with an 8-character serial that is also the VM's SMBIOS serial, and reads the convention's InfraEnv names |
-| 6 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` (naming convention §3.1) | Still to be built (naming convention, open item 5) |
+| 6 | A VM's BareMetalHost carries `redbull.io/kv-cluster` and `redbull.io/created-by` (naming convention §3.1) | Built |
 
 ---
 

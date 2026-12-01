@@ -337,9 +337,9 @@ const RAW   = [
     "Build the VM",
     "create-vm child (AD29)",
     {
-      "call": "child workflow create-vm-ocp4-prod-mce-five-a_c200-kv32-az1_1",
+      "call": "child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
       "send": "InfraEnv c200-kv32-az1: 32 vCPUs, zone az1",
-      "warn": "The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\nprocedure 21.\n\nBuilt today: create-vm runs as its own workflow, started through\nPOST /workflows/vm-lifecycle/create-vm. The lock and the placement are\nbuilt; the child is still to be built (procedure 01, \u00a78)."
+      "warn": "The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\nprocedure 21.\n\nBuilt today, and switched off in production until remove-server-from-mce\ndeletes VMs (procedure 01, \u00a78)."
     }
   ],
   [
@@ -426,7 +426,7 @@ const RAW   = [
     {
       "call": "CREATE Secret \u00b7 metal3.io BareMetalHost \u00b7 NMStateConfig   (create-if-absent)",
       "send": "BareMetalHost ocp-c200-mtl-five-fch2145v1ab\n  bootMACAddress: <bond member 1>   online: true\n  customDeploy: start_assisted_install\nlabels:\n  infraenvs.agent-install.openshift.io: c200-mtl-az1\n  redbull.io/installed-by: <this run's run id>   (AD37)",
-      "warn": "installed-by lets the controller count the machine once: in flight until\nits Agent exists, then as a free Agent. A VM's BareMetalHost points at\nits Redfish endpoint on kubevirt-redfish, and also carries\nredbull.io/kv-cluster and redbull.io/created-by for its later delete.\n\nBuilt today: these labels are still to be built (procedure 01, \u00a78)."
+      "warn": "installed-by lets the controller count the machine once: in flight until\nits Agent exists, then as a free Agent. A VM's BareMetalHost points at\nits Redfish endpoint on kubevirt-redfish, and also carries\nredbull.io/kv-cluster and redbull.io/created-by for its later delete."
     }
   ],
   [

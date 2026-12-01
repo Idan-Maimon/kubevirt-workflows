@@ -250,5 +250,4 @@ metadata:
 | 2 | Whether server-scan's availability query can already filter by zone |
 | 3 | The hostedclusters-setup chart rendering `agentLabels`, the selector and `nodeLabels` |
 | 4 | How Customer MCE Nodes get their zone label: kubelet node labels per zone, or labels at install |
-| 5 | `create-vm` labelling a VM `redbull.io/kv-cluster`, and `add-server-to-mce` labelling a VM's BareMetalHost `redbull.io/kv-cluster` and `redbull.io/created-by` (section 3). The VM's name and its `redbull.io/created-by` label are already built this way |
-| 6 | `provision-cluster` or day1 CI refusing a KV cluster file whose NodePools do not all carry one identical zone label, equal to the zone in the cluster's name |
+| 5 | `provision-cluster` or day1 CI refusing a KV cluster file whose NodePools do not all carry one identical zone label, equal to the zone in the cluster's name |
