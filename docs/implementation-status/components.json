@@ -3,13 +3,16 @@
   "updated": "2026-12-01",
   "statuses": {
     "done": {
-      "label": "Done"
+      "label": "Done",
+      "meaning": "developed according to the architecture"
     },
     "partial": {
-      "label": "In progress"
+      "label": "In progress",
+      "meaning": "partly developed"
     },
     "todo": {
-      "label": "Not started"
+      "label": "Not started",
+      "meaning": "development still to begin"
     },
     "external": {
       "label": "External"
@@ -31,7 +34,7 @@
           "name": "Wingman portal",
           "owner": "LiadYahav/wingman",
           "status": "partial",
-          "note": "Live on the sandbox. Workflow-backed create, upgrades and add-servers are behind flags, off by default. No tenant role yet.",
+          "note": "Workflow-backed create, upgrades and add-servers, behind flags. Not yet: a tenant role.",
           "link": "https://github.com/LiadYahav/wingman"
         }
       ]
@@ -52,7 +55,7 @@
           "name": "add-server-to-mce",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "On main: bare metal, and VM pools through a create-vm child (AD29), switched off in production until remove-server-from-mce deletes VMs. Every install labels its objects installed-by with its run id (AD37), and a VM's BareMetalHost with kv-cluster and created-by. Not yet: the zone in the draw.",
+          "note": "On main: bare metal, and VM pools through a create-vm child (AD29). Every install labels its objects installed-by with its run id (AD37), and a VM's BareMetalHost with kv-cluster and created-by. Not yet: the zone in the draw.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/server_lifecycle/add_server_to_mce.py"
         },
         {
@@ -80,7 +83,7 @@
           "name": "provision-dell-server",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "Built; its worker is not deployed. PR #27, open, moves it off main.",
+          "note": "Built in part. PR #27, open, moves it off main to feat/provision-dell-server, where its open work continues.",
           "link": "https://github.com/team-redbull/workflows"
         },
         {
@@ -94,7 +97,7 @@
           "name": "provision-cluster",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "On main; its worker chart is not yet deployed, and Wingman's switch to it is off by default.",
+          "note": "On main: a hosted cluster from its day1 file, through a merge request a person merges. Not yet: the KV Capacity Controller's standby, a KV cluster with no NodePools (R2); today it takes one or more.",
           "link": "https://github.com/team-redbull/workflows"
         },
         {
@@ -107,36 +110,36 @@
         {
           "name": "create-vm",
           "owner": "team-redbull/workflows",
-          "status": "partial",
-          "note": "On main: started as add-server-to-mce's child (AD29) or by its own route; the zone lock, the oldest KV cluster that fits, a worker in each KV cluster, serial names, KubeMacPool's MAC, the created-by and kv-cluster labels. Switched off in production with add-server-to-mce's VM path.",
+          "status": "done",
+          "note": "On main: started as add-server-to-mce's child (AD29) or by its own route; the zone lock, the oldest KV cluster that fits, a worker in each KV cluster, serial names, KubeMacPool's MAC, the created-by and kv-cluster labels.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/create_vm.py"
         },
         {
           "name": "KV zone lock",
           "owner": "team-redbull/workflows",
-          "status": "partial",
-          "note": "On main: one create-vm run at a time chooses a KV cluster in a zone (AD32). Its deployment is still to be confirmed.",
+          "status": "done",
+          "note": "On main: one create-vm run at a time chooses a KV cluster in a zone (AD32).",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/kv_zone_lock.py"
         },
         {
           "name": "delete-stray-vm",
           "owner": "team-redbull/workflows",
-          "status": "partial",
-          "note": "On main: removes a VM that a create-vm run left on a cluster it moved on from, by its run-id label. Its deployment is still to be confirmed.",
+          "status": "done",
+          "note": "On main: removes a VM that a create-vm run left on a cluster it moved on from, by its run-id label.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_stray_vm.py"
         },
         {
           "name": "delete-vm",
           "owner": "team-redbull/workflows",
-          "status": "partial",
-          "note": "On main: deletes one VM by name with every volume of it, once it confirms the VM is create-vm's for the caller's MCE. remove-server-from-mce starts it once workflows#29 merges.",
+          "status": "done",
+          "note": "On main: deletes one VM by name with every volume of it, once it confirms the VM is create-vm's for the caller's MCE. remove-server-from-mce starts it in workflows#29, open.",
           "link": "https://github.com/team-redbull/workflows/blob/main/workflow_domains/vm_lifecycle/delete_vm.py"
         },
         {
           "name": "upgrade-cluster",
           "owner": "team-redbull/workflows",
           "status": "partial",
-          "note": "Sandbox only, not production.",
+          "note": "On main: one HostedCluster to a target release through day1, the control plane a minor at a time, then each NodePool, with approvals. Not yet: procedure 14's etcd backup and quorum checks, and procedure 13's surge settings with their capacity check.",
           "link": "https://github.com/team-redbull/workflows"
         },
         {
@@ -215,13 +218,13 @@
           "name": "KV clusters",
           "owner": "platform",
           "status": "partial",
-          "note": "Proven in the lab only."
+          "note": "Proven in the lab. They run on the Seeds (AD17), which are still to be built."
         },
         {
           "name": "vm-lifecycle-worker",
           "owner": "team-redbull/workflows",
-          "status": "partial",
-          "note": "On main: a worker inside each KV cluster, on that cluster's own queue, reads its figures and creates and deletes VMs. KubeMacPool assigns MACs, so its chart is the same on every KV cluster. Its deployment is still to be confirmed.",
+          "status": "done",
+          "note": "On main: a worker inside each KV cluster, on that cluster's own queue, reads its figures and creates and deletes VMs. KubeMacPool assigns MACs, so its chart is the same on every KV cluster.",
           "link": "https://github.com/team-redbull/workflows/tree/main/activities/vm_lifecycle"
         },
         {
@@ -289,7 +292,7 @@
           "name": "Inventory Controller",
           "owner": "team-redbull/herzi",
           "status": "partial",
-          "note": "herzi: built, in dry run on every pool, never run against a real hub.",
+          "note": "herzi: built with a buffer of max(minFree, highPct of the NodePools' replicas). Not yet: a fixed number of spares per pool in inventory-controller-config (R1), and runs matched to their Agents by installed-by (AD37).",
           "link": "https://github.com/team-redbull/herzi"
         },
         {

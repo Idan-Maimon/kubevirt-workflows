@@ -29,7 +29,7 @@ CHIP_H = 54
 ROW_GAP = 10
 LANE_PAD = 16
 LANE_GAP = 30              # between lanes (room for the short flows)
-HEADER_H = 164
+HEADER_H = 180
 FOOTER_H = 36
 
 X0 = M + LBL                                 # chips start
@@ -185,7 +185,10 @@ def render_svg(data: dict, theme_name: str | None, interactive: bool = False) ->
         out.append(f'<g class="s-{s}">{icon(s, lx + 9, 106)}'
                    f'<text class="tile-l" x="{lx + 24}" y="110">{escape(label)}</text></g>')
         lx += 34 + len(label) * 6.9
-    out.append(f'<text class="small" x="{M}" y="138">Arrows show who drives whom. '
+    meaning = " · ".join(f'{data["statuses"][s]["label"]}: {data["statuses"][s]["meaning"]}'
+                         for s in STATUS_ORDER if data["statuses"][s].get("meaning"))
+    out.append(f'<text class="small" x="{M}" y="138">{escape(meaning)}</text>')
+    out.append(f'<text class="small" x="{M}" y="156">Arrows show who drives whom. '
                f'A pulsing marker is work in progress.</text>')
 
     # ---- header: stat tiles + segmented progress bar --------------------
