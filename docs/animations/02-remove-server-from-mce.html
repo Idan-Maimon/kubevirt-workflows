@@ -89,7 +89,7 @@
 <body>
 <header>
   <h1>02 :: Remove Server from MCE</h1>
-  <div class="sub">One start per server takes it out of an MCE's inventory, so a machine that has served a cluster is never reused as it is (AD23). Bare metal goes back to server-scan for a full reinstall; a VM is deleted as the last step (AD36). Where main differs today, the step says so (procedure 02, §6).</div>
+  <div class="sub">One start per server takes it out of an MCE's inventory, so a machine that has served a cluster is never reused as it is (AD23). Bare metal goes back to server-scan for a full reinstall; a VM is deleted right after metal3 releases its host, before the Agent (AD36). Where main differs today, the step says so (procedure 02, §6).</div>
   <div class="legend">
     <span><i style="background:#3ecf8e"></i>requester</span>
     <span><i style="background:#4da3ff"></i>orchestration</span>
@@ -289,6 +289,18 @@ const RAW   = [
     }
   ],
   [
+    "tmp",
+    "kvw",
+    "VM",
+    "Check the VM first",
+    "checking-vm \u00b7 before anything is written",
+    {
+      "call": "inspect_vm_for_deletion -> queue of ocp4-prod-kv-five-az1-a's worker",
+      "recv": "the VM carries redbull.io/created-by: <run id> and this MCE's redbull.io/mce",
+      "warn": "Read-only. A VM that is not the host's, or a host with only one of the two\nlabels, ends the run with nothing changed, so a re-run works. From here on\nnothing gives up: the labels are about to go with the host."
+    }
+  ],
+  [
     "hubw",
     "bmh",
     "both",
@@ -340,7 +352,31 @@ const RAW   = [
     "awaiting-bmh-deletion \u00b7 every 15 s",
     {
       "call": "GET the BareMetalHost every 15 seconds, up to 15 minutes; then DELETE its BMC Secret",
-      "warn": "Still there after 15 minutes: BmhDeletionTimeoutError, with the Agent\nuntouched. Usually a BMC that is not answering; a re-run waits for the\nsame delete."
+      "warn": "Still there after 15 minutes: BmhDeletionTimeoutError, with the Agent\nuntouched. Usually a BMC that is not answering; a re-run waits for the\nsame delete. A VM's host is never given up on: every 5 minutes after."
+    }
+  ],
+  [
+    "tmp",
+    "kvw",
+    "VM",
+    "Delete the VM",
+    "deleting-vm \u00b7 on the cluster's own queue",
+    {
+      "call": "delete-vm, as a child -> the worker of ocp4-prod-kv-five-az1-a",
+      "send": "the VM of the server's name, checked again: its DataVolumes and claims too",
+      "warn": "The cluster comes from the BareMetalHost's redbull.io/kv-cluster, read in\nthe first step. Started as soon as metal3 has let the host go, since the label\nwent with it. It never gives up on the cluster, and a cancel of the removal\ndoes not stop it (procedure 22)."
+    }
+  ],
+  [
+    "kvw",
+    "vm",
+    "VM",
+    "VM and root disk gone",
+    "Room given back to the cluster.",
+    {
+      "call": "DELETE kubevirt.io/v1 VirtualMachine ocp-c200-kv32-five-k7q2m9xd",
+      "recv": "the VM, its disks and their PersistentVolumes gone",
+      "warn": "A Halted VM counts as used for placement and for the KV Capacity\nController, so the room shows as soon as it is gone."
     }
   ],
   [
@@ -375,30 +411,6 @@ const RAW   = [
     {
       "call": "inspect again until no Agent, BareMetalHost or NMStateConfig is left",
       "recv": "done, or ServerStillPresentError naming what is left"
-    }
-  ],
-  [
-    "tmp",
-    "kvw",
-    "VM",
-    "Delete the VM",
-    "deleting-vm \u00b7 on the cluster's own queue",
-    {
-      "call": "delete_vm_on_cluster -> queue of ocp4-prod-kv-five-az1-a's worker",
-      "send": "every VM labelled redbull.io/created-by: <run id>, in every namespace",
-      "warn": "The cluster comes from the BareMetalHost's redbull.io/kv-cluster, read in\nthe first step. Retried until the cluster answers (procedure 22).\n\nBuilt today: this step is still to be built (procedure 02, \u00a76)."
-    }
-  ],
-  [
-    "kvw",
-    "vm",
-    "VM",
-    "VM and root disk gone",
-    "Room given back to the cluster.",
-    {
-      "call": "DELETE kubevirt.io/v1 VirtualMachine ocp-c200-kv32-five-k7q2m9xd",
-      "recv": "the VM and its root disk deleted",
-      "warn": "A Halted VM counts as used for placement and for the KV Capacity\nController, so the room shows as soon as it is gone."
     }
   ],
   [
