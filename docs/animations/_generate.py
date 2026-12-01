@@ -206,34 +206,45 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
                "server is drawn. size tells the pools apart: mtl is bare metal, kv<cpu>\n"
                "a VM of that size."}),
 
+      ("hubw","hubw","VM","Check the KubeVirt BMC","checking-kubevirt-bmc · before any VM exists",
+       {"call":"read_kubevirt_bmc_config, on the MCE's worker:\n"
+               "KUBEVIRT_BMC_HOST_TEMPLATE · KUBEVIRT_BMC_USERNAME · KUBEVIRT_BMC_PASSWORD",
+        "recv":"the kubevirt-redfish address pattern, naming {kv_cluster}, and one Redfish\n"
+               "login for every KV cluster",
+        "warn":"Any of the three unset: KubevirtBmcNotConfiguredError, before any VM is\n"
+               "made."}),
+
       ("tmp","cvm","VM","Build the VM","create-vm child (AD29)",
        {"call":"child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
         "send":"InfraEnv c200-kv32-az1: 32 vCPUs, zone az1",
         "warn":"The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\n"
-               "procedure 21.\n\n"
-               "Built today, and switched off in production until remove-server-from-mce\n"
-               "deletes VMs (procedure 01, §8)."}),
+               "procedure 21."}),
 
       ("cvm","vm","VM","VM created, Halted","KubeMacPool's MAC · kubevirt-redfish exposes it",
        {"call":"CREATE kubevirt.io/v1 VirtualMachine   by the chosen KV cluster's worker",
         "send":"name: ocp-c200-kv32-five-k7q2m9xd   (an 8-character serial)\n"
                "runStrategy: Halted · no MAC requested: KubeMacPool assigns it\n"
-               "labels: redbull.io/created-by: <run id> · redfish-enabled: \"true\"",
+               "labels: redbull.io/created-by: <run id> · redbull.io/kv-cluster · redfish-enabled: \"true\"",
         "recv":"the root disk bound; kubevirt-redfish exposes it as a Redfish system",
         "warn":"The serial is also the VM's SMBIOS serial, so the Agent's inventory\n"
                "reports the serial its name carries, as bare metal does."}),
 
-      ("hubw","scan","both","Allocate one server","acquiring-server · locked for this run",
+      ("hubw","res","VM","Check the VM's name","selecting-server · free on the MCE",
+       {"call":"GET metal3.io BareMetalHost ocp-c200-kv32-five-k7q2m9xd   (namespace inventory)",
+        "recv":"none there: the name is free",
+        "warn":"A BareMetalHost already under the VM's name is another machine's and stays:\n"
+               "the VM is deleted, and the run fails with VmNameClashError."}),
+
+      ("hubw","scan","BM","Allocate one server","acquiring-server · locked for this run",
        {"call":"POST /servers/available",
-        "send":"flavor c200, size mtl, site five, zone az1   -> ocp-c200-mtl-five-…\n"
-               "a VM pool: the VM its child built, by name",
+        "send":"flavor c200, size mtl, site five, zone az1, within max_health   -> ocp-c200-mtl-five-…",
         "recv":"one server, locked for this run's id and live-checked while locked",
         "warn":"One server per run (server-scan ADR-0063): server-scan picks, locks and\n"
                "checks it, so the server comes back already this run's.\n\n"
                "Built today: the draw sends flavor, size and site; the zone is still to\n"
                "be added (procedure 01, §8)."}),
 
-      ("hubw","hubw","both","Check the server","selecting-server",
+      ("hubw","hubw","BM","Check the server","selecting-server",
        {"call":"no call — checks on what server-scan returned",
         "recv":"a usable name, a known BMC, no BareMetalHost yet;\n"
                "the two bond NICs, as server-scan vouched for them",
@@ -259,7 +270,7 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
         "recv":"a newer entry already there counts as success",
         "warn":"One entry per InfraEnv, published once the image includes this host."}),
 
-      ("hubw","res","both","Write Secret, BMH, NMState","creating-* · labelled installed-by",
+      ("hubw","res","BM","Write Secret, BMH, NMState","creating-* · labelled installed-by",
        {"call":"CREATE Secret · metal3.io BareMetalHost · NMStateConfig   (create-if-absent)",
         "send":"BareMetalHost ocp-c200-mtl-five-fch2145v1ab\n"
                "  bootMACAddress: <bond member 1>   online: true\n"
@@ -268,9 +279,21 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
                "  infraenvs.agent-install.openshift.io: c200-mtl-az1\n"
                "  redbull.io/installed-by: <this run's run id>   (AD37)",
         "warn":"installed-by lets the controller count the machine once: in flight until\n"
-               "its Agent exists, then as a free Agent. A VM's BareMetalHost points at\n"
-               "its Redfish endpoint on kubevirt-redfish, and also carries\n"
-               "redbull.io/kv-cluster and redbull.io/created-by for its later delete."}),
+               "its Agent exists, then as a free Agent. The NMStateConfig is named after its\n"
+               "server, like the BareMetalHost."}),
+
+      ("hubw","res","VM","Write NMState, Secret, BMH","NMStateConfig first · one NIC, no bond",
+       {"call":"CREATE NMStateConfig · Secret · metal3.io BareMetalHost, in that order",
+        "send":"NMStateConfig ocp-c200-kv32-five-k7q2m9xd: enp1s0.<vlan> on DHCP, no bond\n"
+               "BareMetalHost: its BMC address from KUBEVIRT_BMC_HOST_TEMPLATE for\n"
+               "  ocp4-prod-kv-five-az1-a, with the shared Redfish login\n"
+               "labels:\n"
+               "  redbull.io/installed-by: <this run's run id>   (AD37)\n"
+               "  redbull.io/kv-cluster: ocp4-prod-kv-five-az1-a\n"
+               "  redbull.io/created-by: <the create-vm child's run id>",
+        "warn":"NMStateConfig first, so the VM never boots a discovery image older than its\n"
+               "own network config. kv-cluster and created-by tell remove-server-from-mce\n"
+               "which VM to delete (procedure 22)."}),
 
       ("res","srv","both","Boot the discovery image","Ironic powers the host on.",
        {"call":"Ironic, through the BMC: virtual media, or PXE for IPMI",
@@ -281,12 +304,13 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
        {"call":"LIST agent-install.openshift.io/v1beta1 Agent   (matched to the host)",
         "recv":"an Agent, unbound, labelled from the InfraEnv's agentLabels:\n"
                "  redbull.io/flavor · size · site · topology.kubernetes.io/zone",
-        "warn":"The Agent proves BMC, bond, VLAN and DHCP all worked.\n\n"
-               "No Agent within the hour: NMStateConfig and BareMetalHost removed, IPMI\n"
-               "MACs unmapped, the server set to MAINTENANCE in server-scan, the lock\n"
-               "released, and the run fails with AgentNeverAppearedError."}),
+        "warn":"The Agent proves BMC, network, VLAN and DHCP all worked. A VM run\n"
+               "completes here.\n\n"
+               "No Agent within the hour: bare metal is rolled back, set to MAINTENANCE in\n"
+               "server-scan and its lock released; a VM's host leaves the MCE, metal3 waited\n"
+               "on, and then the VM is deleted. Either way the run fails, saying what happened."}),
 
-      ("hubw","scan","both","Hold, then release","holding-server · releasing-lock",
+      ("hubw","scan","BM","Hold, then release","holding-server · releasing-lock",
        {"call":"server-scan: extend the lock to a day; read the server every 5 minutes",
         "recv":"INSTALLED_TO_INVENTORY or INSTALLED  -> the lock is released",
         "warn":"The lock keeps the machine out of every other MCE's draw until server-scan\n"
@@ -295,8 +319,8 @@ WORKFLOWS["01-add-server-to-mce"] = dict(
 
       ("agt","ctl","both","Counted once","The next pass sees a free Agent.",
        {"call":"the controller's next pass lists the pool's Agents",
-        "recv":"the new Agent counts as free; its run, still holding the lock, is\n"
-               "matched by its run id through installed-by, and counted once",
+        "recv":"the new Agent counts as free. A run still open, holding its lock, is\n"
+               "matched to it by installed-by, so the machine is counted once",
         "warn":"A NodePool claims the Agent like any other. Once bound, the controller\n"
                "labels it redbull.io/claimed (AD34)."}),
     ])

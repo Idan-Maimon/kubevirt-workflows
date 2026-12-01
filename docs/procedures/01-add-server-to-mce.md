@@ -22,8 +22,9 @@ discovery image and registered as an Agent carrying the InfraEnv's labels, ready
 claim.
 
 Bare metal and VMs take the same run (AD29). For a VM pool, the run first builds the VM through its
-`create-vm` child, then installs exactly that VM. A machine that has served a cluster comes back
-through `remove-server-from-mce` (AD34), and this run installs it again from scratch.
+`create-vm` child, then installs exactly that VM, with no draw from server-scan. A machine that has
+served a cluster comes back through `remove-server-from-mce` (AD34), and this run installs it again
+from scratch.
 
 ---
 
@@ -38,7 +39,8 @@ through `remove-server-from-mce` (AD34), and this run installs it again from scr
 | `mce_cluster` | ✅ | The MCE, by cluster name. It selects the worker queue and the inventory VLAN |
 | `infra_env` | ✅ | The pool |
 | `count` | | A draw from the pool: N runs in parallel, one server each, in free slots. Without `count` or names, one run |
-| `server_names` | | Named servers, 1 to 20, one run each. Sent alone, without `count` |
+| `server_names` | | Named servers, 1 to 20, one run each. Sent alone, without `count`. Bare-metal pools only |
+| `max_health` | | Bare metal: the worst server-scan health tier the run accepts, `HEALTHY` (the default), `WARNING`, `MAJOR` or `CRITICAL`. server-scan hands out the best tier it has first, always with a `HEALTHY` network |
 | `namespace` | | Defaults to `inventory` |
 
 A request starts at most 20 runs, across 100 slots per pool.
@@ -50,6 +52,7 @@ A request starts at most 20 runs, across 100 slots per pool.
 | Which servers | Its agentLabels: `redbull.io/flavor`, `redbull.io/size`, `redbull.io/site`, `topology.kubernetes.io/zone` |
 | Bare metal or VM | `redbull.io/size`: `mtl` for bare metal, `kv<cpu>` for a VM of that size |
 | The VLAN | The MCE's inventory segment, from the Segments Manager |
+| A VM's flavor, vCPUs, zone and site | Its agentLabels. The site and the lifecycle are the MCE's, read from its name, `ocp4-<lifecycle>-mce-<site>-<id>`, and the run checks that `redbull.io/site` matches it |
 
 ---
 
@@ -60,6 +63,9 @@ A request starts at most 20 runs, across 100 slots per pool.
 - A worker polls the MCE's server-lifecycle queue.
 - For a VM pool, the zone has a KV cluster with room, or a standby
   ([kv-capacity-controller.md](../kv-capacity-controller.md)).
+- For a VM pool, the MCE's server-lifecycle worker has `KUBEVIRT_BMC_HOST_TEMPLATE`,
+  `KUBEVIRT_BMC_USERNAME` and `KUBEVIRT_BMC_PASSWORD`, and the MCE's name follows the naming
+  convention.
 
 ---
 
@@ -73,38 +79,41 @@ the runs in flight are visible in Temporal by their ids. Every run labels what i
 `redbull.io/installed-by: <run id>` (AD37); once its Agent exists, the controller counts the machine
 once, as a free Agent.
 
-### 4.2 Steps for one run
+### 4.2 Steps for a bare-metal run
 
 | # | Phase | Runs on | Action | On failure |
 |---|---|---|---|---|
 | 1 | `resolving-vlan` | Segment-lifecycle queue | Read the MCE's inventory segment by cluster name | Run fails before any server is drawn |
 | 2 | `validating-infraenv` | MCE queue | Check that the InfraEnv exists and that its labels name its servers | Run fails before any server is drawn |
-| 3 | `creating-vm` | `create-vm` child | **VM pools only (AD29).** Build the VM, as in §4.3 | Run fails |
-| 4 | `acquiring-server` | MCE queue | server-scan allocates one server matching the flavor, size, site and zone, locks it for this run and live-checks it while locked. A VM pool takes the VM its child built, by name | Run fails; the controller's next pass orders again |
-| 5 | `selecting-server` | MCE queue | Check the server: a usable name, a known BMC, no BareMetalHost yet. Its two bond NICs come from server-scan | Lock returned, run fails with the reason |
-| 6 | `checking-nmstateconfig` | MCE queue | Replace an NMStateConfig under the server's name that differs from this install | |
-| 7 | `registering-pxe-boot` | MCE queue | **IPMI only.** Map both bond MACs to the InfraEnv's boot entry, `<mce>/<infraenv>.ipxe`, on the site's PXE VM, before the BareMetalHost exists | Run fails |
-| 8 | `creating-nmstateconfig`, `publishing-pxe-boot` | MCE queue | **IPMI only.** Write the NMStateConfig first, wait up to 10 minutes for a discovery image that includes it, then publish its iPXE script as the boot entry | Rolled back, run fails |
-| 9 | `creating-secret`, `creating-baremetalhost`, `creating-nmstateconfig` | MCE queue | Write the BMC Secret, the BareMetalHost named after the server, and the NMStateConfig, each labelled `redbull.io/installed-by` with the run's id. A VM's BareMetalHost points at its Redfish endpoint on kubevirt-redfish and carries `redbull.io/kv-cluster` and `redbull.io/created-by`, so `remove-server-from-mce` can find and delete the VM ([22](22-delete-vm.md)) | |
-| 10 | `awaiting-agent` | MCE queue | Wait up to an hour for the Agent. It registers with the InfraEnv's labels | Rolled back (§5) |
-| 11 | `holding-server`, `awaiting-server-scan`, `releasing-lock` | MCE queue | Extend the lock to a day, read server-scan every 5 minutes, and release the lock once server-scan shows the server installed. A lock still held after the day expires, and the run completes | |
+| 3 | `acquiring-server` | MCE queue | server-scan allocates one server matching the flavor, size, site and zone, within `max_health`, locks it for this run and live-checks it while locked | Run fails; the controller's next pass orders again |
+| 4 | `selecting-server` | MCE queue | Check the server: a usable name, a known BMC, no BareMetalHost yet. Its two bond NICs come from server-scan | Lock returned, run fails with the reason |
+| 5 | `checking-nmstateconfig` | MCE queue | Replace an NMStateConfig under the server's name that differs from this install | |
+| 6 | `registering-pxe-boot` | MCE queue | **IPMI only.** Map both bond MACs to the InfraEnv's boot entry, `<mce>/<infraenv>.ipxe`, on the site's PXE VM, before the BareMetalHost exists | Run fails |
+| 7 | `creating-nmstateconfig`, `publishing-pxe-boot` | MCE queue | **IPMI only.** Write the NMStateConfig first, wait up to 10 minutes for a discovery image that includes it, then publish its iPXE script as the boot entry | Rolled back, run fails |
+| 8 | `creating-secret`, `creating-baremetalhost`, `creating-nmstateconfig` | MCE queue | Write the BMC Secret, and the BareMetalHost and NMStateConfig, both named after the server, each labelled `redbull.io/installed-by` with the run's id | |
+| 9 | `awaiting-agent` | MCE queue | Wait up to an hour for the Agent. It registers with the InfraEnv's labels | Rolled back (§5) |
+| 10 | `holding-server`, `awaiting-server-scan`, `releasing-lock` | MCE queue | Extend the lock to a day, read server-scan every 5 minutes, and release the lock once server-scan shows the server installed. A lock still held after the day expires, and the run completes | |
 
-### 4.3 A VM pool (AD29)
+### 4.3 Steps for a VM run (AD29)
 
-For an InfraEnv of size `kv<cpu>`, the run starts `create-vm-for-<parent workflow id>` as a child
-before it draws ([21 :: Create VM](21-create-vm.md)):
+An InfraEnv labelled `redbull.io/size: kv<cpu>` gets one VM the run has made, with no draw from
+server-scan.
 
-1. `create-vm` takes the zone's lock (AD32) and stops at the oldest KV cluster that fits (AD33).
-2. That cluster's worker creates the VM Halted, with `<cpu>` vCPUs, `<cpu> × 7.5` GiB, the MAC
-   KubeMacPool assigns, the name `ocp-<flavor>-kv<cpu>-<site>-<serial>` and the label
-   `redbull.io/created-by: <run id>`. kubevirt-redfish exposes it, and server-scan lists it. A
-   create that fails moves on to the next cluster.
-3. The parent installs exactly that VM, from step 4 on.
+| # | Phase | Runs on | Action | On failure |
+|---|---|---|---|---|
+| 1 | `resolving-vlan` | Segment-lifecycle queue | As for bare metal | Run fails before any VM exists |
+| 2 | `validating-infraenv` | MCE queue | `redbull.io/size: kv<cpu>` makes it a VM run. Flavor, vCPUs and zone come from the InfraEnv's labels; the site and lifecycle come from the MCE's name | `InfraEnvAgentLabelsError`, `MceNameNotConventionalError`, or `NamedServerOnKubevirtInfraEnvError` for named servers, before any VM exists |
+| 3 | `checking-kubevirt-bmc` | MCE queue | Confirm the worker's three `KUBEVIRT_BMC_*` settings: the kubevirt-redfish address pattern, naming `{kv_cluster}`, and one Redfish login for every KV cluster | `KubevirtBmcNotConfiguredError`, before any VM exists |
+| 4 | `creating-vm` | `create-vm-for-<parent workflow id>` | The child takes the zone's lock (AD32), picks the oldest KV cluster that fits (AD33) and creates the VM Halted: `<cpu>` vCPUs, `<cpu> × 7.5` GiB, KubeMacPool's MAC, named `ocp-<flavor>-kv<cpu>-<site>-<serial>`, labelled `redbull.io/created-by` and `redbull.io/kv-cluster` ([21](21-create-vm.md)). The run checks the answer: a Kubernetes name, a MAC, the InfraEnv's namespace | No VM: `CreateVmFailedError`, with nothing written on the MCE. An unusable answer: VM deleted, run fails |
+| 5 | `selecting-server` | MCE queue | Check that the VM's name is free on the MCE | VM deleted, run fails (`VmNameClashError`). The BareMetalHost already under that name is another machine's and stays |
+| 6 | `creating-nmstateconfig`, `creating-secret`, `creating-baremetalhost` | MCE queue | In that order, so the VM never boots a discovery image older than its network config. The NMStateConfig gives one NIC, `enp1s0`, with the VLAN directly on it (`enp1s0.<vlan>` on DHCP) and no bond. The BareMetalHost points at the VM's Redfish endpoint on its KV cluster's kubevirt-redfish. All three carry `redbull.io/installed-by`; the BareMetalHost also carries `redbull.io/kv-cluster` and `redbull.io/created-by`, so `remove-server-from-mce` can find and delete the VM ([22](22-delete-vm.md)) | Host out of the MCE, VM deleted, run fails (§5) |
+| 7 | `awaiting-agent` | MCE queue | Ironic boots the discovery ISO by virtual media through kubevirt-redfish; wait up to an hour for the Agent. The Agent completes the run | §5 |
+
 ---
 
 ## 5 :: Failure handling
 
-### Rollback when no Agent appears
+### A bare-metal run that ends without an Agent
 
 1. Remove the NMStateConfig and the BareMetalHost.
 2. IPMI: delete the server's MACs from the site's PXE VM, while the lock is still the run's.
@@ -113,10 +122,27 @@ before it draws ([21 :: Create VM](21-create-vm.md)):
 4. Release the lock, and fail with `AgentNeverAppearedError`, naming where the host's own state
    points.
 
+### A VM run that ends without an Agent
+
+1. Take the host out of the MCE: delete the NMStateConfig, the BareMetalHost and its Secret, and
+   wait for metal3 to release the host. metal3 powers the VM off through the VM's own
+   kubevirt-redfish.
+2. Delete the VM on its KV cluster by its run-id label (`deleting-vm`), on the cluster's own queue,
+   retried until the cluster answers.
+3. Fail, saying what was removed from the MCE and what happened to the VM.
+
+A host still deleting at the deadline keeps its VM, and the failure names the VM to delete once the
+host is gone. A resource under the VM's name on the MCE that belongs to another host
+(`BmhConflictError`) is left as it is, and the VM is deleted.
+
 ### Cancellation
 
-A cancelled run that has written to the MCE removes the server through a
-`remove-server-from-mce-<server>` child.
+A cancelled run that has written to the MCE takes the machine out through a
+`remove-server-from-mce-<server>` child. Bare metal then has its lock released. A VM is then
+deleted; a delete still unfinished after 10 minutes is reported with where the VM is.
+
+A cancel before the VM exists stops the `create-vm` child, which removes its own VM, and so does a
+parent terminated while the child runs. An installed machine stays.
 
 ### Classification
 
@@ -125,7 +151,10 @@ A cancelled run that has written to the MCE removes the server through a
 | VLAN or InfraEnv missing, InfraEnv labels incomplete | Run fails before any server is drawn |
 | No server available | Run fails. The controller's next pass orders again; after repeated hardware failures it probes every 20 minutes |
 | Server unusable at selection | Lock returned, run fails with the reason. A new run draws another server |
-| No Agent within the hour | Rolled back, server to `MAINTENANCE`, run fails |
+| VM run: InfraEnv labels, the MCE's name or the KubeVirt BMC settings unusable; named servers on a VM InfraEnv | Run fails before any VM exists |
+| VM run: `create-vm` makes no VM, for example no KV cluster in the zone has room | Run fails, with nothing written on the MCE ([21](21-create-vm.md)) |
+| VM run: the VM's name already on the MCE | VM deleted, run fails; the other host stays |
+| No Agent within the hour | Bare metal: rolled back, server to `MAINTENANCE`, run fails. VM: host out of the MCE, VM deleted, run fails |
 | Anything else | Retried with capped backoff |
 
 ---
@@ -136,6 +165,8 @@ A cancelled run that has written to the MCE removes the server through a
 - Every create is create-if-absent; an existing resource is success.
 - server-scan's lock is held in the run's id, so a retry continues with the same server.
 - Publishing a boot entry older than the one already there is success.
+- An NMStateConfig is named after its server, like its BareMetalHost. One installed under the
+  earlier name, `nmstate-config-<server>`, is read and deleted under either name.
 
 ---
 
@@ -154,7 +185,7 @@ A cancelled run that has written to the MCE removes the server through a
 
 | # | Architecture | Built today |
 |---|---|---|
-| 1 | A VM pool's run builds its VM through a `create-vm` child, then installs that VM (AD29) | Built (merged 2026-11-30), and switched off in production until `remove-server-from-mce` deletes VMs ([02](02-remove-server-from-mce.md)) |
+| 1 | A VM pool's run builds its VM through a `create-vm` child, then installs that VM (AD29) | Built (merged 2026-11-30) |
 | 2 | The draw matches the zone, which server-scan holds from the ACI leaf (naming convention §2) | The draw matches flavor, size and site (`_POOL_LABELS`) |
 | 3 | Every run labels its objects `redbull.io/installed-by: <run id>` (AD37) | Built |
 | 4 | `create-vm` places a VM on the oldest KV cluster that fits, under the zone's lock (AD32, AD33) | Built: `kv_zone_lock.py` hands the zone to one run at a time, and `create-vm` stops at the oldest cluster that fits |
@@ -165,5 +196,8 @@ A cancelled run that has written to the MCE removes the server through a
 
 ## 9 :: Open questions
 
-1. **How fast server-scan lists a new VM.** The parent takes the VM its child built right away;
-   server-scan has to list it by then, or the child hands the VM over directly.
+1. **One Redfish login for every KV cluster.** `KUBEVIRT_BMC_USERNAME` and `_PASSWORD` serve every
+   KV cluster's kubevirt-redfish, held on every MCE's worker: a login per KV cluster, or a decision
+   to accept one.
+2. **Still to prove in the lab:** an MCE and a KV cluster that are separate clusters, so the MCE's
+   Ironic reaches each KV cluster's kubevirt-redfish, and the production network attachment.

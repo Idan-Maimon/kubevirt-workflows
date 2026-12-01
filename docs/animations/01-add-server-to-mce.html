@@ -331,6 +331,18 @@ const RAW   = [
     }
   ],
   [
+    "hubw",
+    "hubw",
+    "VM",
+    "Check the KubeVirt BMC",
+    "checking-kubevirt-bmc \u00b7 before any VM exists",
+    {
+      "call": "read_kubevirt_bmc_config, on the MCE's worker:\nKUBEVIRT_BMC_HOST_TEMPLATE \u00b7 KUBEVIRT_BMC_USERNAME \u00b7 KUBEVIRT_BMC_PASSWORD",
+      "recv": "the kubevirt-redfish address pattern, naming {kv_cluster}, and one Redfish\nlogin for every KV cluster",
+      "warn": "Any of the three unset: KubevirtBmcNotConfiguredError, before any VM is\nmade."
+    }
+  ],
+  [
     "tmp",
     "cvm",
     "VM",
@@ -339,7 +351,7 @@ const RAW   = [
     {
       "call": "child workflow create-vm-for-add-server-to-mce-ocp4-prod-mce-five-a_c200-kv32-az1_1",
       "send": "InfraEnv c200-kv32-az1: 32 vCPUs, zone az1",
-      "warn": "The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\nprocedure 21.\n\nBuilt today, and switched off in production until remove-server-from-mce\ndeletes VMs (procedure 01, \u00a78)."
+      "warn": "The zone's lock (AD32), then the oldest KV cluster that fits (AD33):\nprocedure 21."
     }
   ],
   [
@@ -350,20 +362,32 @@ const RAW   = [
     "KubeMacPool's MAC \u00b7 kubevirt-redfish exposes it",
     {
       "call": "CREATE kubevirt.io/v1 VirtualMachine   by the chosen KV cluster's worker",
-      "send": "name: ocp-c200-kv32-five-k7q2m9xd   (an 8-character serial)\nrunStrategy: Halted \u00b7 no MAC requested: KubeMacPool assigns it\nlabels: redbull.io/created-by: <run id> \u00b7 redfish-enabled: \"true\"",
+      "send": "name: ocp-c200-kv32-five-k7q2m9xd   (an 8-character serial)\nrunStrategy: Halted \u00b7 no MAC requested: KubeMacPool assigns it\nlabels: redbull.io/created-by: <run id> \u00b7 redbull.io/kv-cluster \u00b7 redfish-enabled: \"true\"",
       "recv": "the root disk bound; kubevirt-redfish exposes it as a Redfish system",
       "warn": "The serial is also the VM's SMBIOS serial, so the Agent's inventory\nreports the serial its name carries, as bare metal does."
     }
   ],
   [
     "hubw",
+    "res",
+    "VM",
+    "Check the VM's name",
+    "selecting-server \u00b7 free on the MCE",
+    {
+      "call": "GET metal3.io BareMetalHost ocp-c200-kv32-five-k7q2m9xd   (namespace inventory)",
+      "recv": "none there: the name is free",
+      "warn": "A BareMetalHost already under the VM's name is another machine's and stays:\nthe VM is deleted, and the run fails with VmNameClashError."
+    }
+  ],
+  [
+    "hubw",
     "scan",
-    "both",
+    "BM",
     "Allocate one server",
     "acquiring-server \u00b7 locked for this run",
     {
       "call": "POST /servers/available",
-      "send": "flavor c200, size mtl, site five, zone az1   -> ocp-c200-mtl-five-\u2026\na VM pool: the VM its child built, by name",
+      "send": "flavor c200, size mtl, site five, zone az1, within max_health   -> ocp-c200-mtl-five-\u2026",
       "recv": "one server, locked for this run's id and live-checked while locked",
       "warn": "One server per run (server-scan ADR-0063): server-scan picks, locks and\nchecks it, so the server comes back already this run's.\n\nBuilt today: the draw sends flavor, size and site; the zone is still to\nbe added (procedure 01, \u00a78)."
     }
@@ -371,7 +395,7 @@ const RAW   = [
   [
     "hubw",
     "hubw",
-    "both",
+    "BM",
     "Check the server",
     "selecting-server",
     {
@@ -420,13 +444,25 @@ const RAW   = [
   [
     "hubw",
     "res",
-    "both",
+    "BM",
     "Write Secret, BMH, NMState",
     "creating-* \u00b7 labelled installed-by",
     {
       "call": "CREATE Secret \u00b7 metal3.io BareMetalHost \u00b7 NMStateConfig   (create-if-absent)",
       "send": "BareMetalHost ocp-c200-mtl-five-fch2145v1ab\n  bootMACAddress: <bond member 1>   online: true\n  customDeploy: start_assisted_install\nlabels:\n  infraenvs.agent-install.openshift.io: c200-mtl-az1\n  redbull.io/installed-by: <this run's run id>   (AD37)",
-      "warn": "installed-by lets the controller count the machine once: in flight until\nits Agent exists, then as a free Agent. A VM's BareMetalHost points at\nits Redfish endpoint on kubevirt-redfish, and also carries\nredbull.io/kv-cluster and redbull.io/created-by for its later delete."
+      "warn": "installed-by lets the controller count the machine once: in flight until\nits Agent exists, then as a free Agent. The NMStateConfig is named after its\nserver, like the BareMetalHost."
+    }
+  ],
+  [
+    "hubw",
+    "res",
+    "VM",
+    "Write NMState, Secret, BMH",
+    "NMStateConfig first \u00b7 one NIC, no bond",
+    {
+      "call": "CREATE NMStateConfig \u00b7 Secret \u00b7 metal3.io BareMetalHost, in that order",
+      "send": "NMStateConfig ocp-c200-kv32-five-k7q2m9xd: enp1s0.<vlan> on DHCP, no bond\nBareMetalHost: its BMC address from KUBEVIRT_BMC_HOST_TEMPLATE for\n  ocp4-prod-kv-five-az1-a, with the shared Redfish login\nlabels:\n  redbull.io/installed-by: <this run's run id>   (AD37)\n  redbull.io/kv-cluster: ocp4-prod-kv-five-az1-a\n  redbull.io/created-by: <the create-vm child's run id>",
+      "warn": "NMStateConfig first, so the VM never boots a discovery image older than its\nown network config. kv-cluster and created-by tell remove-server-from-mce\nwhich VM to delete (procedure 22)."
     }
   ],
   [
@@ -450,13 +486,13 @@ const RAW   = [
     {
       "call": "LIST agent-install.openshift.io/v1beta1 Agent   (matched to the host)",
       "recv": "an Agent, unbound, labelled from the InfraEnv's agentLabels:\n  redbull.io/flavor \u00b7 size \u00b7 site \u00b7 topology.kubernetes.io/zone",
-      "warn": "The Agent proves BMC, bond, VLAN and DHCP all worked.\n\nNo Agent within the hour: NMStateConfig and BareMetalHost removed, IPMI\nMACs unmapped, the server set to MAINTENANCE in server-scan, the lock\nreleased, and the run fails with AgentNeverAppearedError."
+      "warn": "The Agent proves BMC, network, VLAN and DHCP all worked. A VM run\ncompletes here.\n\nNo Agent within the hour: bare metal is rolled back, set to MAINTENANCE in\nserver-scan and its lock released; a VM's host leaves the MCE, metal3 waited\non, and then the VM is deleted. Either way the run fails, saying what happened."
     }
   ],
   [
     "hubw",
     "scan",
-    "both",
+    "BM",
     "Hold, then release",
     "holding-server \u00b7 releasing-lock",
     {
@@ -473,7 +509,7 @@ const RAW   = [
     "The next pass sees a free Agent.",
     {
       "call": "the controller's next pass lists the pool's Agents",
-      "recv": "the new Agent counts as free; its run, still holding the lock, is\nmatched by its run id through installed-by, and counted once",
+      "recv": "the new Agent counts as free. A run still open, holding its lock, is\nmatched to it by installed-by, so the machine is counted once",
       "warn": "A NodePool claims the Agent like any other. Once bound, the controller\nlabels it redbull.io/claimed (AD34)."
     }
   ]
