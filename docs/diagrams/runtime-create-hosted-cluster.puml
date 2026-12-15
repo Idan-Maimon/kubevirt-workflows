@@ -1,0 +1,70 @@
+@startuml runtime-create-hosted-cluster
+' arc42 §6 Runtime view: a tenant creates a hosted cluster. Procedure 03.
+' architecture.md §7.2. Quality goal: SC1.1 Ease of Use.
+' The run writes demand only; workers arrive through runtime-worker-supply-vm.
+!include <C4/C4_Sequence>
+
+HIDE_STEREOTYPE()
+SHOW_INDEX()
+
+' Readability: larger text, wider message lines, more space between steps
+skinparam dpi 130
+skinparam defaultFontSize 16
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 380
+skinparam wrapWidth 380
+<style>
+sequenceDiagram {
+  participant { Padding 24 }
+}
+</style>
+skinparam sequence {
+  ArrowFontSize 16
+  ArrowThickness 1.5
+  LifeLineBorderColor #888888
+  GroupFontSize 16
+  GroupHeaderFontSize 16
+}
+skinparam TitleFontSize 24
+
+title Runtime: Create Hosted Cluster (procedure 03)
+
+Person(tenant, "Tenant")
+System_Ext(wingman, "Wingman")
+Container(brain, "Temporal + brain", "create-hosted-cluster")
+System_Ext(segments, "Segments Manager")
+System_Ext(git, "Git (day1)")
+Person(sre, "RedBull Team")
+Container(hubargo, "Hub ArgoCD")
+Container(mceop, "Customer MCE", "MCE + HyperShift")
+Container(srvlimb, "server-lifecycle-worker", "on the Customer MCE")
+
+Rel(tenant, wingman, "Create cluster: name, node types, workers per zone")
+Rel(wingman, brain, "Start create-hosted-cluster-<cluster>")
+Rel(brain, brain, "validating: name free, hub known, an InfraEnv per node type in all three zones")
+alt Validation fails
+    Rel(brain, wingman, "Refused with the reason; nothing written")
+end
+
+Rel(brain, segments, "allocating-segment, through the segment-lifecycle worker: an HC segment at the hub's site; read back status, cluster, VLAN, type")
+alt Pool exhausted or read-back mismatch
+    Rel(brain, wingman, "Terminal before any commit; a person adds segments")
+end
+
+Rel(brain, brain, "composing: HostedCluster + one NodePool per zone per node type")
+Rel(brain, git, "committing, through the cluster-lifecycle worker: one commit on the cluster's branch; merge request")
+Rel(sre, git, "Merges to main")
+
+Rel(hubargo, git, "Reads main")
+Rel(hubargo, mceop, "Applies HostedCluster and NodePools")
+Rel(mceop, mceop, "HyperShift starts the hosted control plane pods (AD1)")
+
+Rel(brain, srvlimb, "awaiting-control-plane")
+Rel(srvlimb, mceop, "Reads the HostedCluster until Available")
+alt Not Available within the bounded wait
+    Rel(brain, wingman, "Fails, naming what is degraded")
+end
+Rel(brain, wingman, "completed: kubeconfig Secret name, NodePools created")
+Rel(wingman, tenant, "Control plane ready; workers join as the pools fill")
+
+@enduml

@@ -1,0 +1,261 @@
+@startuml
+' C4 Dynamic Diagrams - Runtime Views
+' Corresponds to Section 7.2 of architecture.md
+
+title C4 Dynamic Diagrams - Runtime Views (Section 7.2)
+
+' ===================================================================
+' Diagram 1: Create Hosted Cluster (Procedure 03)
+' ===================================================================
+!$diagramTitle = "Diagram 1: Create Hosted Cluster (Procedure 03)"
+
+title !$diagramTitle
+
+participant "Tenant" as tenant
+participant "Wingman" as wingman
+participant "Git" as git
+participant "ArgoCD" as argocd
+participant "Temporal\nprovision-cluster" as temporal
+participant "server-scan\n(draw + lock)" as serverscan
+participant "MCE Hub" as mce
+participant "Seed\n(provision KV)" as seed
+participant "Segments Manager" as segments
+
+rect rgb(240, 248, 255)
+    note over tenant, wingman: Phase 1 - Request & Validation
+    tenant -> wingman: Submit create-hosted-cluster request\n(flavor, zone, node types)
+    wingman -> wingman: Validate naming convention\n(Checks: case, site, flavor reserved words)
+    wingman -> wingman: Check node type availability\n(InfraEnv exists on target MCE?)
+    wingman -> wingman: Check site has free segments
+    alt Validation fails
+        wingman --> tenant: Refuse, naming rule broken
+        wingman --> wingman: Return early, no Git commit
+    end
+end
+
+rect rgb(255, 250, 240)
+    note over wingman, segments: Phase 2 - Allocation & Git
+    wingman -> segments: Allocate HC segment\n(get VLAN, DHCP scope)
+    segments --> wingman: Segment allocated
+    wingman -> wingman: Generate day1 file\n(sites/<site>/mces/<mce>/hostedClusters/<cluster>.yaml)
+    wingman -> wingman: Create feature branch, commit file
+    wingman --> wingman: Open merge request (not auto-merged)
+    wingman --> tenant: Branch created, PR opened
+    note right: Commit message includes test ID\nfor traceability
+end
+
+rect rgb(240, 255, 240)
+    note over argocd, seed: Phase 3 - ArgoCD Sync & Cluster Creation
+    wingman -> wingman: On PR merge to main\n(ArgoCD detects change)
+    argocd -> git: Sync to merge commit
+    argocd -> mce: Apply HostedCluster manifest
+    mce --> argocd: HostedCluster provisioning
+    argocd -> seed: Provision KV cluster\n(if not already in zone)
+    seed --> argocd: KV cluster ready
+    argocd -> argocd: Application synced,\nHealthy
+end
+
+rect rgb(255, 240, 245)
+    note over serverscan, mce: Phase 4 - Worker Provisioning
+    temporal -> serverscan: Acquire install lock for pool
+    serverscan --> temporal: Lock acquired
+    temporal -> serverscan: Draw available server\n(flavor, size, site, zone)
+    serverscan --> temporal: Server name
+    temporal -> mce: Create BareMetalHost,\nNMStateConfig, BMC Secret\n(labelled with run ID - AD37)
+    
+    alt Bare Metal
+        mce -> serverscan: Boot server from discovery ISO
+        serverscan -> mce: Server boots, registers as Agent
+    else VM
+        mce -> seed: create-vm child workflow\n(creates VM on KV cluster)
+        seed -> mce: VM registered with Redfish BMC
+    end
+    
+    mce -> mce: Agent registered with labels\n(flavor, size, site, zone)
+    serverscan --> temporal: Confirm Agent registered
+    temporal -> git: Commit agent registration\n(update NodePool replicas)
+    argocd -> mce: Sync and apply
+    argocd --> tenant: HostedCluster Available,\nworkers Ready
+end
+
+legend right
+    Red paths: tenant-visible flow
+    Blue paths: infrastructure automation
+    Green zones: each lifecycle phase
+endlegend
+
+' ===================================================================
+' Diagram 2: Add Node to Cluster / NodePool Update (Procedure 04)
+' ===================================================================
+break "Concurrent Request Check"
+    
+    participant "Tenant" as tenant2
+    participant "Temporal\nupdate-nodepool" as temporal2
+    participant "Git" as git2
+    participant "ArgoCD" as argocd2
+    participant "Inventory Controller\n(herzi)" as herzi
+    participant "MCE Hub" as mce2
+    
+    rect rgb(240, 248, 255)
+        note over tenant2, temporal2: Phase 1 - Request & Pre-flight
+        tenant2 -> temporal2: Submit scale request\n(cluster, node type, target total)
+        temporal2 -> temporal2: Check for running upgrades\n(block if upgrade in progress)
+        temporal2 -> temporal2: Validate zone balance\n(all zones must have equal replicas)
+        temporal2 -> temporal2: Pre-flight capacity check\n(verify hypervisors, Hub, HostedCluster\nwithin cell boundaries)
+        alt Capacity exceeded
+            temporal2 --> tenant2: Refuse, route to different cell\nor reject with capacity feedback
+            temporal2 --> temporal2: Return early
+        end
+    end
+    
+    rect rgb(255, 250, 240)
+        note over temporal2, herzi: Phase 2 - Git Commit & Agent Replenishment
+        temporal2 -> git2: Commit NodePool replicas change\n(one commit per direction)
+        argocd2 -> mce2: Sync to commit\n(apply NodePool update)
+        
+        if (Agents available?) then (yes)
+            herzi -> herzi: Detect replicas increased
+            herzi -> herzi: Check pool spare count
+            herzi --> herzi: No order needed - spares sufficient
+        else (no)
+            herzi -> herzi: Calculate need = pending + spares - (free + inFlight)
+            herzi -> temporal2: Start add-server-to-mce workflows\n(count = need)
+            herzi --> herzi: Orders sent
+        end
+    end
+    
+    rect rgb(240, 255, 240)
+        note over mce2, herzi: Phase 3 - Agents Claim & Nodes Join
+        temporal2 -> mce2: Workers join NodePool\n(agents claimed via label selector)
+        mce2 -> mce2: Workers become Ready
+        argocd2 -> argocd2: Application Synced, Healthy
+        argocd2 --> tenant2: Scale complete\n(new total replicas active)
+    end
+end
+
+legend right
+    The concurrent request check prevents\nrace conditions between successive requests
+    M9 tests: 4 successive requests result in one net change
+endlegend
+
+' ===================================================================
+' Diagram 3: Node Reconcile Check (Inventory Controller Reconciliation)
+' ===================================================================
+participant "Inventory\nController\n(herzi)" as herzi2
+participant "MCE Hub" as mce3
+participant "server-scan" as serverscan2
+participant "Temporal" as temporal2b
+participant "NodePool\nselectors" as nodepools
+participant "Agents" as agents
+
+rect rgb(240, 248, 255)
+    note over herzi2: Continuous Reconciliation Loop\n(interval: 60 seconds)
+    
+    herzi2 -> herzi2: Start pass
+    
+    loop For each watched NodePool (labelled redbull.io/inventory-managed)
+        herzi2 -> mce3: Read AgentMachines with\nAgentReserved=False, NoSuitableAgents
+        herzi2 -> herzi2: Calculate free Agents\n(fresh, unclaimed, matching pool labels)
+        herzi2 -> herzi2: Calculate inFlight\n(open Temporal runs for this pool)
+        herzi2 -> herzi2: need = pending + spares - (free + inFlight)
+        
+        alt need > 0
+            herzi2 -> serverscan2: Request servers by\nflavor, size, site, zone
+            serverscan2 --> herzi2: Available servers
+            herzi2 -> temporal2b: POST /workflows/server-lifecycle/add-server-to-mce\n(count = need, with pool attributes)
+            
+            alt Rate limited (max 15 open per pool)
+                herzi2 --> herzi2: Some orders deferred to next pass
+            end
+        end
+        
+        herzi2 -> herzi2: Check spares count for this pool\n(maintain spare threshold)
+    end
+end
+
+rect rgb(255, 250, 240)
+    note over herzi2: R2 - Tag Claimed Agents
+    herzi2 -> mce3: Read all Agents\n(spec.clusterDeploymentName set)
+    herzi2 -> agents: Label each bound Agent\nredbull.io/claimed: "true"
+    note right: Labels persist - never removed\nby herzi, so used Agents are\nnever re-claimed by any NodePool
+end
+
+rect rgb(255, 240, 245)
+    note over herzi2: R3 - Garbage-Collect Used Agents
+    herzi2 -> mce3: Find used Agents that are:\n- unbound\n- not deleting\n- unchanged for grace period
+    herzi2 -> herzi2: Skip if open uninstall/remove/run
+    herzi2 -> temporal2b: Start remove-server-from-mce\n(delete BMH, NMStateConfig, Agent)
+    herzi2 -> serverscan2: Return server to AVAILABLE state
+    herzi2 -> herzi2: Pace removals (max N open per pool)
+end
+
+herzi2 -> herzi2: Pass complete\n(next pass in 60 seconds)
+
+legend right
+    herzi runs per-hub (Customer MCE + every Seed)
+    Never in tenant request path - an outage only slows\nreplenishment, never fails tenant requests
+    A restart costs one pass (reads hub state each time)
+endlegend
+
+' ===================================================================
+' Diagram 4: Upgrade Hosted Cluster Workers (Procedure 13)
+' ===================================================================
+participant "Tenant\n(upgrade window)" as tenant3
+participant "Temporal\nupgrade-cluster" as temporal3
+participant "MCE Hub" as mce4
+participant "Git" as git3
+participant "ArgoCD" as argocd3
+participant "KV Cluster" as kv
+
+rect rgb(240, 248, 255)
+    note over tenant3: Phase 1 - Control Plane Upgrade (Procedure 14)
+    tenant3 -> temporal3: Select upgrade window\n(control plane only, one minor)
+    temporal3 -> temporal3: Pre-flight: cluster health\n(API responding, ETCD quorum, no degraded\nClusterOperators, ETCD backup)
+    temporal3 -> temporal3: Validate version skew\n(control plane vs. workers within 2 minors)
+    alt Pre-flight fails
+        temporal3 --> tenant3: Queue operation\n(notify requestor)
+    end
+    temporal3 -> git3: Commit mastertag by digest
+    argocd3 -> mce4: Apply control plane upgrade\n(maxUnavailable=1, zone by zone)
+    mce4 -> mce4: ETCD 2-of-3 quorum maintained\nthroughout upgrade
+    argocd3 --> tenant3: Control plane upgraded
+end
+
+rect rgb(255, 250, 240)
+    note over tenant3, kv: Phase 2 - Worker Upgrade In-Place (Procedure 13)
+    tenant3 -> temporal3: Select upgrade window\n(workers to match control plane)
+    temporal3 -> temporal3: Pre-flight: ETCD backup,\nno in-progress operations\n(version band check)
+    
+    loop For each NodePool (zone by zone)
+        loop For each Node (one at a time)
+            temporal3 -> mce4: Drain node\n(upgradeType: InPlace)
+            temporal3 -> kv: Update node\n(reboot in place, same name)
+            kv --> temporal3: Node updated and rebooted
+            temporal3 -> temporal3: Soak period\n(wait for PDBs, StatefulSets, readiness)
+            temporal3 -> temporal3: Gate: every node in zone\nReady, schedulable, PDBs > 0
+            alt Gate not met
+                temporal3 --> tenant3: Pause, await window
+            end
+        end
+        temporal3 -> git3: Commit per NodePool\n(one commit per zone's completion)
+        argocd3 -> mce4: Sync and apply
+    end
+    
+    argocd3 --> tenant3: All workers upgraded\n(0 warm-pool draw)
+end
+
+rect rgb(240, 255, 240)
+    note over temporal3: Key Properties
+    note right: InPlace upgrade: same VM, same Agent,\nno warm-pool draw, no rebuild cost
+    note right: Blast radius bounded by zone,\nnot by a spare node
+    note right: Failed in-place node = repair,\nnot rollback (AD24)
+end note
+end
+
+legend right
+    Control plane upgrades roll sequentially\nwith maxUnavailable=1 (ETCD quorum guaranteed)
+    Workers upgrade zone-by-zone, node-by-node\nbehind readiness gates and soak periods
+    Version skew: 2 minors margin (AD25)
+endlegend
+
+@enduml

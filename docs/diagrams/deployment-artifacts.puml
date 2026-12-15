@@ -1,0 +1,77 @@
+@startuml deployment-artifacts
+' arc42 §7 Deployment view, production: which artifact is deployed on which execution environment.
+' architecture.md §7.1. Nodes and communication paths: deployment-production.puml.
+' UML notation (uml-diagrams.org): the artifacts deployed on a node are listed inside it;
+' «deployment spec» = the configuration a deployment reads.
+' Artifact names are the images built by team-redbull/workflows CI where one exists.
+
+skinparam dpi 140
+skinparam defaultFontSize 16
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+skinparam nodeBackgroundColor #F3F6FA
+skinparam nodeBorderColor #44617B
+skinparam TitleFontSize 24
+skinparam nodesep 50
+skinparam ranksep 50
+
+title Deployment View: Production — Artifacts per Execution Environment
+
+node hub <<executionEnvironment>> [
+**OpenShift (network hub)**
+----
+«artifact» temporal
+«artifact» workflows-orchestrator  (brain, trigger API)
+«artifact» segment-lifecycle-worker
+«artifact» cluster-lifecycle-worker
+«artifact» argocd  (<site>-mces ApplicationSet)
+«artifact» server-scan
+«artifact» segments-manager
+]
+
+node mce <<executionEnvironment>> [
+**Customer MCE**
+----
+«artifact» MCE + HyperShift + Assisted Installer
+«artifact» inventory-controller  (herzi)
+«artifact» server-lifecycle-worker
+....
+«deployment spec» inventory-controller-config
+      → inventory-controller
+]
+
+node pxe <<device>> [
+**PXE VM**
+----
+«artifact» pxe-map-api
+]
+
+node seed <<executionEnvironment>> [
+**OpenShift Seed**
+----
+«artifact» MCE + HyperShift
+«artifact» kv-capacity-controller
+«artifact» inventory-controller  (herzi)
+«artifact» server-lifecycle-worker
+....
+«deployment spec» capacity-policy
+      → kv-capacity-controller
+«deployment spec» inventory-controller-config
+      → inventory-controller
+]
+
+node kv <<executionEnvironment>> [
+**OpenShift KV cluster**
+----
+«artifact» OpenShift Virtualization  (KubeVirt, KubeMacPool)
+«artifact» kubevirt-redfish
+«artifact» vm-lifecycle-worker
+]
+
+' grid: hub, Customer MCE, PXE VM on top; Seed and KV cluster below
+hub -[hidden]right- mce
+mce -[hidden]right- pxe
+hub -[hidden]down- seed
+mce -[hidden]down- kv
+
+@enduml

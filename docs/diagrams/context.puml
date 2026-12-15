@@ -1,0 +1,57 @@
+@startuml
+' C4 Context Diagram - OCP KubeVirt Platform
+' Corresponds to Section 8.3 of architecture.md
+!define C4_CONTEXT $C4_CONTEXT
+
+!include <C4/C4_Context>
+
+title C4 Context Diagram - OCP KubeVirt Platform
+
+Person(sre, "RedBull Team\n(SRE / Platform Admin)", "Operates platform infrastructure. Creates and manages Seed Clusters, KV Clusters, and Customer MCE instances. Triggers platform operations via Temporal workflows and GitOps pipelines.")
+
+Person(ocp, "OCP Team", "Responsible for workload and OCP cluster optimisations. Guides and supports tenants in migrating to the GitOps-only model.")
+
+Person(tenant, "Tenant / Customer", "Consumes hosted clusters. Requests scale changes and upgrades via the self-service catalog or API. Read-only access to hosted clusters; all mutations via Git.")
+
+System_Ext(ocp_registry, "OCP Release Registry\n(quay.io)", "Source of OCP release images. Governed by version skew constraints C3/C4.")
+
+System_Ext(idp, "Identity Provider\n(LDAP / SSO)", "Authenticates SREs, OCP Team, and tenants. Controls access to the self-service catalog, GitOps repository, and cluster consoles.")
+
+System_Ext(ticketing, "Ticketing System\n(Jira / ServiceNow)", "Origin of scale and upgrade requests. Requests flow from the ticket into the self-service catalog or directly to Temporal workflows.")
+
+System_Ext(monitoring, "Monitoring & Alerting\nStack (Grafana)", "Receives metrics, logs, and alerts from all clusters (Seed, KV, Customer MCE, Hosted Clusters).")
+
+System_Ext(dns, "DNS", "Provides service discovery for API endpoints, ingress routes, and Redfish BMC addresses across all clusters and zones.")
+
+System_Ext(physical_dc, "Physical DC / Network", "Bare-metal servers, rack infrastructure, power, and physical network connectivity. AZ boundaries are derived from physical rack groupings.")
+
+System_Boundary(platform, "OCP KubeVirt Platform") {
+    System(platform_system, "OCP KubeVirt Platform", "Fully automated, GitOps-driven lifecycle for creating, scaling, upgrading, and deleting OpenShift hosted clusters running on KubeVirt infrastructure. Manages all infrastructure from physical bare-metal racks through to tenant-facing hosted clusters.")
+}
+
+Rel(sre, platform_system, "Operates via Temporal\nworkflows and GitOps")
+Rel(ocp, platform_system, "Adapts workloads to\nKubernetes; guides GitOps migration")
+Rel(tenant, platform_system, "Requests scale changes\nand upgrades via self-service catalog")
+Rel(ticketing, platform_system, "Sends scale and upgrade\nrequests")
+Rel(idp, platform_system, "Authenticates users")
+Rel(platform_system, monitoring, "Sends metrics, logs,\nand alerts")
+Rel(platform_system, dns, "Uses DNS for service\ndiscovery")
+Rel(platform_system, physical_dc, "Deploys on bare-metal\nservers across AZs")
+Rel(platform_system, ocp_registry, "Pulls OCP release images")
+
+' Platform internal decomposition (shown as a note)
+note right of platform_system
+    Internal components (detailed in
+    Section 5 - Building Block View):
+    • Seed Clusters (infrastructure mgmt)
+    • KV Clusters (KubeVirt hypervisors)
+    • Customer MCE (tenant hubs)
+    • Temporal (workflow orchestration)
+    • ArgoCD (GitOps delivery)
+    • Inventory Controller (herzi)
+    • KV Capacity Controller
+    • server-scan (inventory tracker)
+    • segments-manager (network segments)
+end note
+
+enduml

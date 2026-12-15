@@ -1,0 +1,81 @@
+@startuml deployment-production
+' arc42 §7 Deployment view, production: nodes and communication paths. architecture.md §7.1.
+' UML deployment diagram, specification level (uml-diagrams.org notation):
+'   «device»                hardware or a VM
+'   «executionEnvironment»  software that hosts other software
+'   lines                   communication paths, labelled with their protocol
+' What is deployed on each execution environment: deployment-artifacts.puml.
+' One network hub serves every site on the shared network. A site has three zones;
+' az1 is drawn in full, az2 and az3 are identical.
+
+top to bottom direction
+skinparam dpi 140
+skinparam defaultFontSize 16
+skinparam defaultFontName Helvetica
+skinparam shadowing false
+skinparam linetype polyline
+skinparam ArrowFontSize 15
+skinparam ArrowColor #555555
+skinparam nodeBackgroundColor #F3F6FA
+skinparam nodeBorderColor #44617B
+skinparam frameBorderColor #888888
+skinparam frameFontSize 18
+skinparam stereotypeFontSize 13
+skinparam TitleFontSize 24
+skinparam nodesep 60
+skinparam ranksep 80
+
+title Deployment View: Production — Nodes and Communication Paths
+
+node "Wingman" <<executionEnvironment>> as wingman
+node "Git server" <<device>> as git
+
+node "Network hub servers" <<device>> as hubdev {
+  node "OpenShift\n(network hub)" <<executionEnvironment>> as hub
+}
+
+frame "Site  [1..*, one shared network]" as site {
+
+  node "PXE VM" <<device>> as pxe
+
+  node "Customer MCE\n[1 per version band]" <<executionEnvironment>> as mce {
+    node "Tenant hosted control plane\n[1 per hosted cluster]" <<executionEnvironment>> as tenanthcp
+  }
+
+  frame "Zone az1  (az2, az3 identical)" as az1 {
+
+    node "Seed servers\n[3..*, at most 240 nodes]" <<device>> as seeddev {
+      node "OpenShift Seed\n(UPI)" <<executionEnvironment>> as seed {
+        node "KV hosted control plane\n[1 per KV cluster]" <<executionEnvironment>> as kvhcp
+      }
+    }
+
+    node "KV hypervisor servers\n[up to 40 per KV cluster]" <<device>> as kvdev {
+      node "OpenShift KV cluster\n[up to 6 + 1 standby per Seed]" <<executionEnvironment>> as kv {
+        node "VM\n[Customer MCE nodes,\ntenant worker VMs]" <<device>> as vm
+      }
+    }
+
+    node "Bare-metal\npool servers" <<device>> as bm
+  }
+}
+
+wingman -- hub : HTTPS\n(trigger API)
+hub -- git : HTTPS
+
+hub -- mce : Kubernetes API (ArgoCD day1)\ngRPC, outbound (worker queue)
+hub -- seed : Kubernetes API (ArgoCD day1)\ngRPC, outbound (worker queue)
+hub -- kv : gRPC, outbound\n(worker queue)
+
+mce -- pxe : HTTPS\n(boot entries)
+mce -- vm : Redfish via kubevirt-redfish\n(installs VMs)
+mce -- bm : Redfish / IPMI + PXE\n(installs servers)
+seeddev -- kvdev : Redfish / IPMI + PXE\n(installs hypervisors)
+
+kvhcp -- kv : Konnectivity
+tenanthcp -- vm : Konnectivity
+tenanthcp -- bm : Konnectivity
+
+mce ..> vm : runs on\n(1 master per zone, AD19;\nworkers spread, AD20)
+
+@enduml

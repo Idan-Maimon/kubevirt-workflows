@@ -1,0 +1,53 @@
+@startuml context-business
+' arc42 §3 Business context: the platform as one box, its partners, what is exchanged.
+' architecture.md §8.3. Partners match §8.1 (actors) and §8.2 (systems).
+!include <C4/C4_Context>
+
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+
+title Business Context: OCP KubeVirt Platform
+
+Person(tenant, "Tenant", "Consumes hosted clusters; requests creation, scale changes and upgrade windows")
+Person(sre, "RedBull Team", "SRE / platform admin: operates Seeds, KV clusters and Customer MCEs")
+Person(ocpteam, "OCP Team", "Optimises workloads and cluster configuration; guides tenants onto GitOps")
+
+System_Ext(wingman, "Wingman", "Self-service catalog: the tenant's and SRE's entry point")
+System_Ext(ticketing, "Ticketing System", "Jira / ServiceNow: origin of scale and upgrade requests")
+System_Ext(git, "Git (day1, day2, platform repo)", "Single source of truth for cluster-level state (AD5, AD13)")
+
+System(platform, "OCP KubeVirt Platform", "Creates, scales, upgrades and deletes OpenShift hosted clusters on Agent inventory of KubeVirt VMs and bare metal, from physical racks to tenant clusters")
+
+System_Ext(serverscan, "server-scan", "Inventory of record for every server and VM; install lock; zone (AD15)")
+System_Ext(segments, "Segments Manager", "Per-site VLAN segments and who holds them")
+System_Ext(dhcp, "DHCP Scope Manager", "DHCP scopes per segment")
+System_Ext(pxe, "PXE Map API", "Boot entries for servers without virtual media")
+System_Ext(registry, "OCP Release Registry", "OpenShift release images (C3, C4)")
+System_Ext(dc, "Physical DC & Network", "Servers, BMCs, racks, Cisco ACI leaves; zones from rack groups (AD9)")
+System_Ext(dns, "DNS", "API, ingress and Redfish names")
+System_Ext(idp, "Identity Provider", "LDAP / SSO")
+System_Ext(monitoring, "Monitoring & Alerting", "Grafana: metrics, logs, alerts")
+
+Rel(tenant, wingman, "Cluster, scale and upgrade-window requests")
+Rel(tenant, git, "Workload changes by merge request")
+Rel(tenant, platform, "Uses its hosted clusters, read-only")
+Rel(sre, platform, "Platform operations; day1 merges")
+Rel(ocpteam, platform, "Workload and cluster tuning")
+Rel(ticketing, wingman, "Scale and upgrade requests")
+
+Rel(wingman, platform, "Workflow requests: create, scale, upgrade, add servers, next Seed (AD39)")
+Rel(wingman, git, "Capacity policy by merge request (AD31)")
+BiRel(platform, git, "Commits desired state / applies it")
+
+Rel(platform, serverscan, "Allocates and locks one server per install; reads state and zone")
+Rel(platform, segments, "Allocates and releases segments")
+Rel(platform, dhcp, "DHCP scopes for its segments")
+Rel(platform, pxe, "Boot entries for IPMI servers")
+Rel(platform, registry, "Pulls release images")
+Rel(platform, dc, "Installs and powers servers through their BMCs")
+Rel(dc, serverscan, "Each server's leaf, hence its zone")
+Rel(platform, dns, "Resolves API, ingress and Redfish names")
+Rel(platform, idp, "Authenticates users")
+Rel(platform, monitoring, "Metrics, logs and alerts")
+
+@enduml

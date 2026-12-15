@@ -130,9 +130,23 @@
 
 ![Deployment View](images/deployment-view.png)
 
+![Deployment View: Production — Nodes and Communication Paths](diagrams/deployment-production.png)
+
+![Deployment View: Production — Artifacts per Execution Environment](diagrams/deployment-artifacts.png)
+
 ### 7.2 Runtime Views
 
-<!-- Add Node to Cluster, Create Hosted Cluster, and Node Reconcile Check runtime diagrams to be added here -->
+#### Create Hosted Cluster
+
+![Runtime: Create Hosted Cluster](diagrams/runtime-create-hosted-cluster.png)
+
+#### Worker Supply for a VM Pool
+
+![Runtime: Worker Supply for a VM Pool](diagrams/runtime-worker-supply-vm.png)
+
+#### KV Capacity Growth and Standby Handover
+
+![Runtime: KV Capacity Growth and Standby Handover](diagrams/runtime-kv-capacity-growth.png)
 
 ---
 
@@ -162,7 +176,7 @@ The OCP KubeVirt platform provides a fully automated, GitOps-driven lifecycle fo
 
 ### 8.3 Context Diagram
 
-<!-- Diagram to be added -->
+![Business Context](diagrams/context-business.png)
 
 ---
 

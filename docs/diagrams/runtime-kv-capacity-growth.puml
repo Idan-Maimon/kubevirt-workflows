@@ -1,0 +1,75 @@
+@startuml runtime-kv-capacity-growth
+' arc42 §6 Runtime view: KV capacity grows ahead of VM demand, and the standby takes over.
+' kv-capacity-controller.md R1, R2; procedure 04. AD27, AD28, AD31, AD35.
+' architecture.md §7.2. Quality goals: SC4.1 Resources efficiency, SC3.2 Uptime.
+!include <C4/C4_Sequence>
+
+HIDE_STEREOTYPE()
+SHOW_INDEX()
+
+' Readability: larger text, wider message lines, more space between steps
+skinparam dpi 130
+skinparam defaultFontSize 16
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 380
+skinparam wrapWidth 380
+<style>
+sequenceDiagram {
+  participant { Padding 24 }
+}
+</style>
+skinparam sequence {
+  ArrowFontSize 16
+  ArrowThickness 1.5
+  LifeLineBorderColor #888888
+  GroupFontSize 16
+  GroupHeaderFontSize 16
+}
+skinparam TitleFontSize 24
+
+title Runtime: KV Capacity Growth and Standby Handover
+
+Container(kvcap, "KV Capacity Controller", "on the Seed")
+Container(kv, "KV clusters", "of this Seed")
+Container(brain, "Temporal + brain", "update-nodepool, provision-cluster")
+Container(cllimb, "cluster-lifecycle worker")
+System_Ext(git, "Git (day1)")
+Container(hubargo, "Hub ArgoCD")
+Container(seedop, "Seed", "MCE + HyperShift")
+Container(seedherzi, "Inventory Controller", "herzi, on the Seed")
+Person(sre, "RedBull Team")
+
+Rel(kvcap, seedop, "Pass, every 2 min: HostedClusters and NodePools")
+Rel(kvcap, kv, "Each NodePool's nodes, pod requests, Halted VMs")
+Rel(kvcap, kvcap, "requested >= 70% of capacity, nodes still joining included")
+
+alt The cluster is under 40 nodes (AD28)
+    Rel(kvcap, brain, "update-nodepool: replicas + 1 (409 for a run going = success)")
+else Every working cluster with this node type is at 40
+    Rel(kvcap, brain, "update-nodepool on the standby: the node type, standbyWorkers (5) replicas (AD35)")
+end
+
+Rel(brain, cllimb, "committing-day1")
+Rel(cllimb, git, "Replicas on main, compare-and-set")
+Rel(hubargo, git, "Reads main")
+Rel(hubargo, seedop, "Applies the NodePool")
+Rel(brain, hubargo, "syncing-argo: synced to exactly that commit")
+Rel(seedop, seedop, "HyperShift adds an AgentMachine; it waits for a bare-metal Agent")
+Rel(seedherzi, brain, "add-server-to-mce for the waiting claim (as in runtime-worker-supply-vm, bare metal)")
+Rel(seedop, kv, "The Agent installs and joins as a hypervisor")
+
+alt An order is rejected or fails
+    Rel(kvcap, kvcap, "Nothing kept: the next pass sees the gap and orders again")
+end
+
+Rel(seedop, kvcap, "The standby's first NodePool: a HostedCluster/NodePool change")
+Rel(kvcap, kvcap, "Standbys < standbyClusters (1)")
+Rel(kvcap, brain, "provision-cluster: the next ocp4-<lifecycle>-kv-<site>-<zone>-<id>, no NodePools")
+Rel(brain, cllimb, "The new KV cluster's day1 file")
+Rel(cllimb, git, "Branch and merge request")
+Rel(sre, git, "Merges to main")
+Rel(hubargo, git, "Reads main")
+Rel(hubargo, seedop, "Applies the HostedCluster")
+Rel(seedop, seedop, "The new standby's control plane runs as pods (AD18)")
+
+@enduml

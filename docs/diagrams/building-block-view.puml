@@ -1,0 +1,88 @@
+@startuml
+' C4 Building Block Diagram - Level 1
+' Corresponds to Section 5 of architecture.md (proposed)
+
+title C4 Building Block View - Level 1 (Proposed Section 5)
+
+!theme clean
+
+System_Boundary(platform, "OCP KubeVirt Platform") {
+    
+    ' --- Infrastructure Management Layer ---
+    System_Boundary(infra_layer, "Infrastructure Management Layer") {
+        System(seed_cluster, "Seed Cluster\n(MCE + HyperShift)", "Bare-metal cluster per zone. Hosts KV cluster control planes as HyperShift hosted clusters (AD17). Runs on BM to avoid bootstrapping dependency on VMs.")
+        System(kv_cluster, "KV Cluster\n(KubeVirt Hypervisor)", "HyperShift hosted cluster on Seed. Workers are BM KubeVirt hypervisors where tenant VMs run. Single-zone (AD8), up to 40 nodes (AD28).")
+        System(customer_mce, "Customer MCE\n(Tenant Hub)", "Tenant-facing Hub cluster. Manages InfraEnvs, agents, and hosted clusters. Masters: 1 VM per zone (AD19).")
+    }
+    
+    ' --- Tenant Cluster Layer ---
+    System_Boundary(tenant_layer, "Tenant Cluster Layer") {
+        System(hcp, "Hosted Control Plane (HCP)", "Runs as pods on Customer MCE or Seed. Decoupled from data plane (AD1).")
+        System(nodepools, "NodePools", "HyperShift resources defining worker groups. Select Agents by flavor, size, zone. Excludes claimed Agents.")
+    }
+    
+    ' --- Orchestration Layer ---
+    System_Boundary(orch_layer, "Orchestration Layer") {
+        System(temporal, "Temporal", "Durable workflow orchestration. Runs imperative cross-cluster operations. Commits cluster-level state to Git (AD13). Writes machine-level objects directly to API (AD22).")
+        System(argocd, "ArgoCD", "GitOps continuous delivery. Watches Git, applies cluster-level desired state to clusters (AD5). Machine-level objects follow through Temporal's activities.")
+        System(wingman, "Wingman", "Self-service catalog / GitOps interface. Displays and edits capacity policy via merge request. Does not call controllers directly (AD31).")
+    }
+    
+    ' --- Controller Layer ---
+    System_Boundary(controller_layer, "Controller Layer") {
+        System(inventory_ctrl, "Inventory Controller\n(herzi)", "Runs on every MCE hub. Keeps spare Agents in each pool. Orders machines for waiting workers. Tags and collects used Agents (R1-R3).")
+        System(kv_cap_ctrl, "KV Capacity Controller", "Runs on every Seed. Grows KV NodePools at 70% CPU. Keeps standby KV cluster ready (AD27).")
+    }
+    
+    ' --- External Systems ---
+    System_Ext(serverscan, "server-scan\n(Inventory Tracker)", "Tracks lifecycle state of all servers/VMs. Holds server zone from ACI leaf. Provides install lock (AD15).")
+    System_Ext(segments_mgr, "segments-manager\n(Network Segments)", "Manages VLAN segments and DHCP scopes for hosted clusters. Allocates and releases segments on create/delete.")
+    System_Ext(idp, "Identity Provider\n(LDAP / SSO)", "Authenticates users across all systems.")
+    System_Ext(ocp_registry, "OCP Release Registry\n(quay.io)", "Provides OCP release images for cluster provisioning and upgrades.")
+    System_Ext(monitoring, "Monitoring & Alerting\n(Grafana)", "Receives metrics, logs, and alerts from all clusters.")
+}
+
+' --- Infrastructure Layer Connections ---
+Rel(seed_cluster, kv_cluster, "Hosts KV control planes as\nHyperShift hosted clusters")
+Rel(customer_mce, hcp, "Runs tenant HCP pods")
+Rel(hcp, nodepools, "Manages NodePool workers")
+
+' --- Orchestration Layer Connections ---
+Rel(temporal, git, "Commits cluster-level desired state")
+Rel(argocd, git, "Syncs and applies from Git")
+Rel(wingman, git, "Opens merge requests for config changes")
+
+' --- Controller Layer Connections ---
+Rel(inventory_ctrl, serverscan, "Draws servers by labels + zone")
+Rel(inventory_ctrl, temporal, "Orders add-server-to-mce runs")
+Rel(inventory_ctrl, mce, "Reads Agents, labels claimed")
+Rel(kv_cap_ctrl, temporal, "Orders update-nodepool,\nprovision-cluster runs")
+Rel(kv_cap_ctrl, kv_cluster, "Reads NodePool capacity")
+
+' --- External Connections ---
+Rel(customer_mce, idp, "Authenticates users")
+Rel(hcp, ocp_registry, "Pulls OCP release images")
+Rel(temporal, monitoring, "Sends execution metrics")
+Rel(inventory_ctrl, monitoring, "Sends pool metrics")
+Rel(kv_cap_ctrl, monitoring, "Sends capacity metrics")
+Rel(segments_mgr, customer_mce, "Allocates/releases VLANs\nfor hosted clusters")
+
+' --- Cross-boundary ---
+Rel(temporal, inventory_ctrl, "Orders replenishment")
+Rel(wingman, tenant, "Self-service catalog UI")
+Rel(inventory_ctrl, nodepools, "Fills waiting claims")
+
+note top left
+    GitOps Principle (AD5):
+    Git = SSOT for cluster-level state
+    ArgoCD = state applicator
+    Temporal = imperative orchestrator
+    Machine-level objects: written by\nTemporal activities, not in Git
+end note
+
+note bottom right
+    Controllers never in tenant request path.
+    An outage slows replenishment only.
+    Each controller runs per hub/seed,
+    holds no credentials beyond its domain.
+end note

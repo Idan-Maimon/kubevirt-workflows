@@ -1,0 +1,70 @@
+@startuml runtime-worker-supply-vm
+' arc42 §6 Runtime view: a waiting worker is supplied a new VM. Procedures 01 and 21.
+' architecture.md §7.2. AD26, AD29, AD32, AD33, AD37.
+' Quality goals: SC1.2 Autonomy, SC2.2 Operational Efficiency.
+!include <C4/C4_Sequence>
+
+HIDE_STEREOTYPE()
+SHOW_INDEX()
+
+' Readability: larger text, wider message lines, more space between steps
+skinparam dpi 130
+skinparam defaultFontSize 16
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 380
+skinparam wrapWidth 380
+<style>
+sequenceDiagram {
+  participant { Padding 24 }
+}
+</style>
+skinparam sequence {
+  ArrowFontSize 16
+  ArrowThickness 1.5
+  LifeLineBorderColor #888888
+  GroupFontSize 16
+  GroupHeaderFontSize 16
+}
+skinparam TitleFontSize 24
+
+title Runtime: Worker Supply for a VM Pool (procedures 01, 21)
+
+Container(mceop, "Customer MCE", "MCE + HyperShift + Assisted Installer")
+Container(herzi, "Inventory Controller", "herzi")
+Container(brain, "Temporal + brain", "add-server-to-mce, create-vm, kv-zone-lock")
+Container(seglimb, "segment-lifecycle-worker")
+Container(srvlimb, "server-lifecycle-worker", "on the Customer MCE")
+Container(vmlimb, "vm-lifecycle-worker", "on each KV cluster")
+Container(redfish, "kubevirt-redfish", "on the VM's KV cluster")
+
+Rel(mceop, mceop, "A NodePool grows: its AgentMachine waits (AgentReserved=False, NoSuitableAgents)")
+Rel(herzi, mceop, "Pass, every 60 s: waiting claims, free Agents, open runs")
+Rel(herzi, herzi, "need = pending + spares - (free + inFlight)")
+Rel(herzi, brain, "add-server-to-mce, count = need (at most 20 a call, 15 open a pool)")
+
+Rel(brain, seglimb, "resolving-vlan: the MCE's inventory segment")
+Rel(brain, srvlimb, "validating-infraenv: size kv<cpu> makes a VM run; checking-kubevirt-bmc")
+
+Rel(brain, brain, "creating-vm: create-vm child takes the zone lock (AD32)")
+Rel(brain, vmlimb, "choosing-kv-cluster: each cluster's figures, oldest first; the first that fits (AD33)")
+Rel(vmlimb, vmlimb, "Creates the VM Halted, labelled created-by: <run id> (AD37)")
+alt The create fails
+    Rel(vmlimb, vmlimb, "Asks for the run's VM by its label: kept if there, else the next cluster; delete-stray-vm cleans a silent one")
+end
+alt No KV cluster fits
+    Rel(brain, herzi, "Run fails; the claim stays waiting and the next pass orders again")
+end
+Rel(brain, brain, "Releases the zone lock; awaits the root disk outside it")
+
+Rel(brain, srvlimb, "NMStateConfig, BMC Secret, BareMetalHost at the VM's Redfish endpoint, labelled installed-by, kv-cluster, created-by")
+Rel(mceop, redfish, "Ironic: discovery ISO by virtual media, power on (AD3)")
+Rel(mceop, mceop, "The VM registers as an Agent with its InfraEnv's labels")
+Rel(srvlimb, mceop, "awaiting-agent: the Agent appears; the run completes")
+alt No Agent within an hour
+    Rel(brain, srvlimb, "Rolled back: the MCE objects removed and the VM deleted; the next pass orders again")
+end
+
+Rel(mceop, mceop, "The Agent provider binds the Agent to the waiting AgentMachine")
+Rel(herzi, mceop, "Next pass: labels the bound Agent redbull.io/claimed (AD34)")
+
+@enduml
